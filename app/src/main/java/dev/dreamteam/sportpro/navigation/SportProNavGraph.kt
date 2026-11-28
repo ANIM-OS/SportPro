@@ -96,6 +96,7 @@ import dev.dreamteam.sportpro.ui.teams.TeamsScreen
 import dev.dreamteam.sportpro.ui.teams.CreateTeamScreen
 import dev.dreamteam.sportpro.ui.teams.TeamsViewModel
 import dev.dreamteam.sportpro.ui.live.LiveMatchScreen
+import dev.dreamteam.sportpro.ui.home.HomeScreen
 import dev.dreamteam.sportpro.ui.more.MoreScreen
 import dev.dreamteam.sportpro.ui.statistics.StatisticsScreen
 
@@ -191,7 +192,7 @@ sealed class SportProRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SportProNavGraph(
-    userEmail: String,
+    userName: String?,
     roles: Set<AppRole>,
     coachApproved: Boolean?,
     onLogout: () -> Unit,
@@ -409,10 +410,24 @@ fun SportProNavGraph(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             composable(SportProRoute.Home.route) {
-                HomeScreenContent(
-                    userEmail = userEmail,
-                    onLogout = onLogout,
-                    isLoading = isLoading
+                HomeScreen(
+                    userName = userName,
+                    roles = roles,
+                    coachApproved = coachApproved,
+                    isAdmin = isAdmin,
+                    unreadAnnouncements = announcementFeed.unread,
+                    onOpenRoles = onEditRoles,
+                    onOpenMatches = { navController.navigate(SportProRoute.Live.route) },
+                    onOpenTeams = { navController.navigate(SportProRoute.Teams.route) },
+                    onOpenCommunity = { navController.navigate(SportProRoute.Community.route) },
+                    onOpenAnnouncements = {
+                        navController.navigate(SportProRoute.More.route)
+                        navController.navigate(SportProRoute.Announcements.route)
+                    },
+                    onOpenTraining = {
+                        navController.navigate(SportProRoute.More.route)
+                        navController.navigate(SportProRoute.Training.route)
+                    }
                 )
             }
 
@@ -589,97 +604,6 @@ fun SportProNavGraph(
             // ───────── US-21 · Moderación ─────────
             composable(SportProRoute.Moderation.route) {
                 ModerationScreen(onBack = { navController.popBackStack() })
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeScreenContent(
-    userEmail: String,
-    onLogout: () -> Unit,
-    isLoading: Boolean
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Sport",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Pro",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = "¡Bienvenido de nuevo!",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = userEmail,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = onLogout,
-                    enabled = !isLoading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF5252)
-                    )
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "CERRAR SESIÓN",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
             }
         }
     }
