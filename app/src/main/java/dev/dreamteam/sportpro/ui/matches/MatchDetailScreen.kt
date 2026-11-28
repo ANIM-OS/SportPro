@@ -1,14 +1,18 @@
 package dev.dreamteam.sportpro.ui.matches
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -100,8 +104,16 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
         MatchViewer.Admin -> adminSelections.firstNotNullOfOrNull { it.encounter?.teamName?.takeIf(String::isNotBlank) }.orEmpty()
     }.ifBlank { match.teamName }
     val access = MatchEvents.access(entry.role, entry.callupSelected, cancelled)
-    var tab by rememberSaveable(entry.match.id) { mutableStateOf(MatchTab.INFO) }
-    if (tab !in access.tabs) tab = MatchTab.INFO
+    val visibleTabs = if (!cancelled && (entry.viewer is MatchViewer.Player || entry.viewer is MatchViewer.Guardian))
+        access.tabs.filterNot { it == MatchTab.INFO } else access.tabs
+    var tab by rememberSaveable(entry.match.id) {
+        mutableStateOf(when {
+            entry.role == MatchViewerRole.ADMIN -> MatchTab.INFO
+            entry.match.kickoff.toDate().time <= System.currentTimeMillis() && entry.callupSelected -> MatchTab.LIVE
+            else -> MatchTab.CALLUP
+        })
+    }
+    if (tab !in visibleTabs) tab = visibleTabs.first()
     var callupDirty by remember { mutableStateOf(false) }
     var pendingTab by remember { mutableStateOf<MatchTab?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -152,22 +164,68 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
         }) { Text("Salir") } },
         dismissButton = { TextButton(onClick = { confirmLeave = false; pendingTab = null }) { Text("Seguir editando") } })
 
+    val headerNow = rememberMinuteClock()
+    val headerStatus = if (cancelled) MatchStatus.CANCELLED else match.status(headerNow)
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            TextButton(onClick = leave) { Text("← Partidos") }
-            Text("${teamName.ifBlank { "Partido" }} vs ${match.opponent}", style = MaterialTheme.typography.headlineSmall)
-            Text("${match.category} · ${dateLabel(match.kickoff.toDate().time)}", style = MaterialTheme.typography.bodyMedium)
-        }
-        if (access.tabs.size > 1) TabRow(selectedTabIndex = access.tabs.indexOf(tab).coerceAtLeast(0)) {
-            access.tabs.forEach { option ->
-                Tab(selected = tab == option, text = { Text(option.label) }, onClick = {
-                    if (tab == MatchTab.CALLUP && callupDirty && option != MatchTab.CALLUP) pendingTab = option else tab = option
-                })
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = leave, contentPadding = PaddingValues(0.dp)) { Text("← Partidos") }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(match.category.uppercase(), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text("${teamName.ifBlank { "Partido" }} vs ${match.opponent}",
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    Text(dateLabel(match.kickoff.toDate().time), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
+                        Text(headerStatus.label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            if (visibleTabs.size > 1) {
+                visibleTabs.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { option ->
+                            val selected = tab == option
+                            Surface(
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(
+                                    selected = selected, role = Role.Tab,
+                                    onClick = {
+                                        if (tab == MatchTab.CALLUP && callupDirty && option != MatchTab.CALLUP)
+                                            pendingTab = option else tab = option
+                                    }
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Text(when (option) {
+                                        MatchTab.INFO -> if (entry.viewer is MatchViewer.Owner) "Acciones" else "Resumen"
+                                        MatchTab.LIVE -> "En vivo"
+                                        else -> option.label
+                                    }, style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                MatchTab.INFO -> InfoTab(entry, match, teamName, cancelled, callupDirty, callups, onCancelled = { onBack() })
+                MatchTab.INFO -> InfoTab(entry, match, cancelled, callupDirty, callups, onCancelled = { onBack() })
                 MatchTab.CALLUP -> CallupTab(entry, match, callups, adminSelections) { callupDirty = it }
                 MatchTab.LINEUP -> LineupTab(entry, match, guardianAccess, onBack = leave)
                 MatchTab.LIVE -> CompositionLocalProvider(LocalEventLabels provides labels) {
@@ -239,7 +297,7 @@ private fun rememberGuardianAccess(entry: MatchEntry, enabled: Boolean): Guardia
 }
 
 @Composable
-private fun InfoTab(entry: MatchEntry, match: CallupMatch, teamName: String, cancelled: Boolean, callupDirty: Boolean,
+private fun InfoTab(entry: MatchEntry, match: CallupMatch, cancelled: Boolean, callupDirty: Boolean,
     callups: CallupRepository, onCancelled: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     // US-15: estado único (No iniciado / En juego / Finalizado / Cancelado); el reloj avanza cada minuto.
@@ -258,29 +316,44 @@ private fun InfoTab(entry: MatchEntry, match: CallupMatch, teamName: String, can
                 .addOnCompleteListener { finishing = false }
         }) { Text("Finalizar") } },
         dismissButton = { TextButton(onClick = { confirmFinish = false }) { Text("Cancelar") } })
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Estado: " + status.label, fontWeight = FontWeight.Bold)
-        if (!cancelled && !entry.callupSelected) Text("Convocatoria retirada", fontWeight = FontWeight.Bold)
-        match.endedAtMillis?.let { Text("Finalizado por la entrenadora el ${dateLabel(it)} (hora local).", style = MaterialTheme.typography.bodySmall) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (entry.viewer == MatchViewer.Admin && !cancelled) {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Confirmación de asistencia", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    MatchInfoField("Fecha límite para responder", dateLabel(match.responseDeadline.toDate().time))
+                }
+            }
+        }
+        match.endedAtMillis?.let { Text("Finalizado el ${dateLabel(it)}.", style = MaterialTheme.typography.bodySmall) }
         if (status == MatchStatus.FINISHED && match.endedAtMillis == null)
-            Text("Finalizó automáticamente 24 h después del inicio.", style = MaterialTheme.typography.bodySmall)
+            Text("El partido finalizó automáticamente 24 horas después del inicio.", style = MaterialTheme.typography.bodySmall)
         val owner = entry.viewer as? MatchViewer.Owner
         if (owner != null && match.ownerId == FirebaseAuth.getInstance().currentUser?.uid && MatchStatus.canFinish(match.kickoff.toDate().time, match.endedAtMillis, now)) {
-            Button(onClick = { confirmFinish = true }, enabled = !finishing) { Text(if (finishing) "Finalizando…" else "Finalizar partido") }
+            Button(onClick = { confirmFinish = true }, enabled = !finishing, modifier = Modifier.fillMaxWidth()) {
+                Text(if (finishing) "Finalizando…" else "Finalizar partido")
+            }
         }
         finishError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (teamName.isNotBlank()) Text("Equipo: $teamName")
-        Text("Rival: ${match.opponent}")
-        Text("Categoría: ${match.category}")
-        Text("Fecha del partido: ${dateLabel(match.kickoff.toDate().time)} (hora local)")
-        Text("Fecha límite para responder: ${dateLabel(match.responseDeadline.toDate().time)} (hora local)")
-        if (cancelled) Text("La entrenadora canceló este partido.")
-        else if (!entry.callupSelected) Text("La convocatoria fue retirada: la alineación y los eventos ya no se muestran.")
+        if (cancelled) Text("La entrenadora canceló este partido.", color = MaterialTheme.colorScheme.error)
+        else if (!entry.callupSelected) Text("Tu convocatoria fue retirada. La alineación y los eventos ya no están disponibles.",
+            color = MaterialTheme.colorScheme.error)
         val viewer = entry.viewer
         if (!cancelled && viewer is MatchViewer.Owner) {
-            HorizontalDivider()
-            CoachMatchActions(viewer.team, match, enabled = !callupDirty, onMessage = { message = it }, onCancelled = { onCancelled() })
-            if (callupDirty) Text("Guarda o descarta la convocatoria antes de editar el partido.", style = MaterialTheme.typography.bodySmall)
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Administrar partido", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    CoachMatchActions(viewer.team, match, enabled = !callupDirty,
+                        onMessage = { message = it }, onCancelled = { onCancelled() })
+                    if (callupDirty) Text("Guarda o descarta la convocatoria antes de editar el partido.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
         if (viewer == MatchViewer.Admin) Text("Vista de administración (solo lectura).", style = MaterialTheme.typography.bodySmall)
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
@@ -288,12 +361,23 @@ private fun InfoTab(entry: MatchEntry, match: CallupMatch, teamName: String, can
 }
 
 @Composable
+private fun MatchInfoField(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
 private fun CallupTab(entry: MatchEntry, match: CallupMatch, callups: CallupRepository, adminSelections: List<PlayerCallup>, onDirtyChange: (Boolean) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (val viewer = entry.viewer) {
-            is MatchViewer.Owner -> CoachMatchPanel(viewer.team, match, showMatchHeader = false, onOpenLineup = null, onDirtyChange = onDirtyChange)
-            is MatchViewer.Player -> PlayerMatchCard(viewer.row, callups, onOpenLineup = null)
-            is MatchViewer.Guardian -> GuardianCallupCard(viewer.row, viewer.playerName, callups, onOpenLineup = null)
+            is MatchViewer.Owner -> key(match.id) {
+                CoachMatchPanel(viewer.team, match, showMatchHeader = false, onOpenLineup = null, onDirtyChange = onDirtyChange)
+            }
+            is MatchViewer.Player -> PlayerMatchCard(viewer.row, callups, onOpenLineup = null, showMatchSummary = false)
+            is MatchViewer.Guardian -> GuardianCallupCard(viewer.row, viewer.playerName, callups,
+                onOpenLineup = null, showMatchSummary = false)
             MatchViewer.Admin -> AdminCallupSummary(match.id, adminSelections)
         }
     }

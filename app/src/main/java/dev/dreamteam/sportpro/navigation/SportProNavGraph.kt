@@ -115,6 +115,16 @@ sealed class SportProRoute(
         title = "Partidos"
     )
 
+    data object TeamMatches : SportProRoute(
+        route = "team_matches/{teamId}/{perspective}",
+        title = "Partidos"
+    ) {
+        const val ARG_TEAM_ID = "teamId"
+        const val ARG_PERSPECTIVE = "perspective"
+        fun create(teamId: String, owner: Boolean) =
+            "team_matches/${android.net.Uri.encode(teamId)}/${if (owner) "coach" else "member"}"
+    }
+
     data object Statistics : SportProRoute(
         route = "statistics",
         title = "Estadísticas"
@@ -361,7 +371,9 @@ fun SportProNavGraph(
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
                 menuItems.forEach { item ->
-                    val selected = currentRoute == item.route || (item == SportProRoute.More && currentRoute in moreRoutes)
+                    val selected = currentRoute == item.route ||
+                        (item == SportProRoute.Live && currentRoute == SportProRoute.TeamMatches.route) ||
+                        (item == SportProRoute.More && currentRoute in moreRoutes)
 
                     NavigationBarItem(
                         selected = selected,
@@ -449,6 +461,23 @@ fun SportProNavGraph(
                 )
             }
 
+            composable(
+                SportProRoute.TeamMatches.route,
+                arguments = listOf(
+                    navArgument(SportProRoute.TeamMatches.ARG_TEAM_ID) { type = NavType.StringType },
+                    navArgument(SportProRoute.TeamMatches.ARG_PERSPECTIVE) { type = NavType.StringType }
+                )
+            ) { entry ->
+                LiveMatchScreen(
+                    isCoach = RoleAccess.can(roles, RoleCapability.CREATE_TEAM, isCoachApproved),
+                    isPlayer = AppRole.PLAYER in roles,
+                    isGuardian = AppRole.PARENT in roles,
+                    teamIdFilter = entry.arguments?.getString(SportProRoute.TeamMatches.ARG_TEAM_ID),
+                    preferMember = entry.arguments?.getString(SportProRoute.TeamMatches.ARG_PERSPECTIVE) == "member",
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
             composable(SportProRoute.Announcements.route) {
                 AnnouncementsScreen(announcementFeed, coachApproved = isCoachApproved, isAdmin = isAdmin)
             }
@@ -458,7 +487,7 @@ fun SportProNavGraph(
             }
 
             composable(SportProRoute.Community.route) {
-                // La barra inferior ya tiene 5 destinos: Convocatorias (US-20) es una pestaña de Comunidad.
+                // Los avisos de pruebas abiertas son distintos de las convocatorias de un partido.
                 var communityTab by rememberSaveable { mutableIntStateOf(0) }
                 Column(modifier = Modifier.fillMaxSize()) {
                     PrimaryTabRow(
@@ -466,7 +495,7 @@ fun SportProNavGraph(
                         containerColor = MaterialTheme.colorScheme.background
                     ) {
                         Tab(selected = communityTab == 0, onClick = { communityTab = 0 }, text = { Text("PUBLICACIONES") })
-                        Tab(selected = communityTab == 1, onClick = { communityTab = 1 }, text = { Text("CONVOCATORIAS") })
+                        Tab(selected = communityTab == 1, onClick = { communityTab = 1 }, text = { Text("PRUEBAS ABIERTAS") })
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         if (communityTab == 0) {
@@ -494,7 +523,7 @@ fun SportProNavGraph(
             }
 
             composable(SportProRoute.CreateTryout.route) { entry ->
-                // Mismo ViewModel que la pestaña Convocatorias, como en CreatePost.
+                // Mismo ViewModel que la pestaña Pruebas abiertas, como en CreatePost.
                 val communityEntry = remember(entry) {
                     runCatching { navController.getBackStackEntry(SportProRoute.Community.route) }.getOrDefault(entry)
                 }
@@ -536,6 +565,7 @@ fun SportProNavGraph(
                     newlyCreatedTeamId = createdTeamId,
                     onNewTeamOpened = { backStackEntry?.savedStateHandle?.remove<String>("createdTeamId") },
                     onOpenEventCatalog = { team -> navController.navigate(SportProRoute.EventCatalog.create(team.id, team.name)) },
+                    onOpenMatches = { teamId, owner -> navController.navigate(SportProRoute.TeamMatches.create(teamId, owner)) },
                     onCreateTeamClick = {
                         navController.navigate(SportProRoute.CreateTeam.route)
                     }

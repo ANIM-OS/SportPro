@@ -57,6 +57,7 @@ fun MatchLineupScreen(encounter: CallupMatch, canManage: Boolean, guardian: Guar
     var message by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<MatchLineupEntry?>(null) }
     var pendingFormation by remember { mutableStateOf<String?>(null) }
+    var showStarterList by remember(encounter.id) { mutableStateOf(false) }
     var confirmUnavailable by remember { mutableStateOf<MatchLineupEntry?>(null) }
     val now by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); delay(1000) } }
     fun loaded(key: String) { pending = pending - key; failures = failures - key }
@@ -161,7 +162,10 @@ fun MatchLineupScreen(encounter: CallupMatch, canManage: Boolean, guardian: Guar
             editing = starters.find { it.position == "P$index" } ?: MatchLineupEntry("", "STARTER", "P$index")
         }
         if (unavailableShown) Text("⚠ No disp. = respondió No disponible para este partido.")
-        shownStarters.forEach { row ->
+        if (shownStarters.isNotEmpty()) TextButton(onClick = { showStarterList = !showStarterList }) {
+            Text(if (showStarterList) "Ocultar lista de titulares" else "Ver titulares en lista")
+        }
+        if (showStarterList) shownStarters.forEach { row ->
             val label = slots.getOrNull(row.position.removePrefix("P").toIntOrNull() ?: -1)?.third ?: row.position
             EntryRow(row, label, people, responses, manage, editable, { editing = row }) { perform(repository.remove(encounter.id, row.playerId), "Jugador retirado de esta alineación") }
         }
@@ -175,8 +179,8 @@ fun MatchLineupScreen(encounter: CallupMatch, canManage: Boolean, guardian: Guar
             OutlinedButton(enabled = editable && eligible.isNotEmpty(), onClick = { editing = MatchLineupEntry("", "BENCH", "DEF") }) { Text("Agregar suplente") }
             if (pending.isEmpty() && eligible.isEmpty()) Text("No hay jugadores convocados de esta categoría. Guarda primero la convocatoria.")
             if (invalid.isNotEmpty()) Text("Hay jugadores que ya no pertenecen a la convocatoria o categoría. Retíralos de la alineación.", color = MaterialTheme.colorScheme.error)
-            Text("Solo se ofrecen jugadores convocados. Su disponibilidad se muestra como referencia; sin respuesta no equivale a no disponible.")
-            Text("Cada asignación se guarda al confirmar. Un jugador solo puede ocupar un lugar en esta alineación.")
+            Text("Toca una posición para asignar un convocado. Cada cambio se guarda al confirmar.",
+                style = MaterialTheme.typography.bodySmall)
         }
         message?.let { Text(it) }
     }
