@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -96,6 +97,7 @@ import dev.dreamteam.sportpro.ui.teams.TeamsScreen
 import dev.dreamteam.sportpro.ui.teams.CreateTeamScreen
 import dev.dreamteam.sportpro.ui.teams.TeamsViewModel
 import dev.dreamteam.sportpro.ui.live.LiveMatchScreen
+import dev.dreamteam.sportpro.ui.home.HomeScreen
 import dev.dreamteam.sportpro.ui.more.MoreScreen
 import dev.dreamteam.sportpro.ui.statistics.StatisticsScreen
 
@@ -112,6 +114,16 @@ sealed class SportProRoute(
         route = "live",
         title = "Partidos"
     )
+
+    data object TeamMatches : SportProRoute(
+        route = "team_matches/{teamId}/{perspective}",
+        title = "Partidos"
+    ) {
+        const val ARG_TEAM_ID = "teamId"
+        const val ARG_PERSPECTIVE = "perspective"
+        fun create(teamId: String, owner: Boolean) =
+            "team_matches/${android.net.Uri.encode(teamId)}/${if (owner) "coach" else "member"}"
+    }
 
     data object Statistics : SportProRoute(
         route = "statistics",
@@ -191,7 +203,7 @@ sealed class SportProRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SportProNavGraph(
-    userEmail: String,
+    userName: String?,
     roles: Set<AppRole>,
     coachApproved: Boolean?,
     onLogout: () -> Unit,
@@ -230,6 +242,16 @@ fun SportProNavGraph(
     val currentRoute = currentBackStackEntry?.destination?.route
     val isCoachApproved = coachApproved == true
     val coachPending = AppRole.COACH in roles && coachApproved == false
+    val openMainTab: (SportProRoute) -> Unit = { item ->
+        if (item == SportProRoute.More && currentRoute in moreRoutes) {
+            navController.popBackStack(SportProRoute.More.route, inclusive = false)
+        } else if (currentRoute != item.route || item == SportProRoute.Teams) {
+            navController.navigate(item.route) {
+                popUpTo(navController.graph.startDestinationId)
+                launchSingleTop = true
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -349,23 +371,14 @@ fun SportProNavGraph(
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
                 menuItems.forEach { item ->
-                    val selected = currentRoute == item.route || (item == SportProRoute.More && currentRoute in moreRoutes)
+                    val selected = currentRoute == item.route ||
+                        (item == SportProRoute.Live && currentRoute == SportProRoute.TeamMatches.route) ||
+                        (item == SportProRoute.More && currentRoute in moreRoutes)
 
                     NavigationBarItem(
                         selected = selected,
-                        onClick = {
-                            if (item == SportProRoute.More && currentRoute in moreRoutes) {
-                                navController.popBackStack(SportProRoute.More.route, inclusive = false)
-                            } else if (currentRoute != item.route) {
-                                navController.navigate(item.route) {
-                                    popUpTo(navController.graph.startDestinationId) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = item != SportProRoute.More
-                                }
-                            }
-                        },
+                        modifier = Modifier.testTag("tab_${item.route}"),
+                        onClick = { openMainTab(item) },
                         icon = {
                             val unread = if (item == SportProRoute.More) announcementFeed.unread else 0
                             BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
@@ -386,7 +399,7 @@ fun SportProNavGraph(
                         label = {
                             Text(
                                 text = item.title,
-                                fontSize = 10.sp
+                                style = MaterialTheme.typography.labelMedium
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
@@ -409,10 +422,24 @@ fun SportProNavGraph(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             composable(SportProRoute.Home.route) {
-                HomeScreenContent(
-                    userEmail = userEmail,
-                    onLogout = onLogout,
-                    isLoading = isLoading
+                HomeScreen(
+                    userName = userName,
+                    roles = roles,
+                    coachApproved = coachApproved,
+                    isAdmin = isAdmin,
+                    unreadAnnouncements = announcementFeed.unread,
+                    onOpenRoles = onEditRoles,
+                    onOpenMatches = { openMainTab(SportProRoute.Live) },
+                    onOpenTeams = { openMainTab(SportProRoute.Teams) },
+                    onOpenCommunity = { openMainTab(SportProRoute.Community) },
+                    onOpenAnnouncements = {
+                        navController.navigate(SportProRoute.More.route)
+                        navController.navigate(SportProRoute.Announcements.route)
+                    },
+                    onOpenTraining = {
+                        navController.navigate(SportProRoute.More.route)
+                        navController.navigate(SportProRoute.Training.route)
+                    }
                 )
             }
 
@@ -434,6 +461,23 @@ fun SportProNavGraph(
                 )
             }
 
+            composable(
+                SportProRoute.TeamMatches.route,
+                arguments = listOf(
+                    navArgument(SportProRoute.TeamMatches.ARG_TEAM_ID) { type = NavType.StringType },
+                    navArgument(SportProRoute.TeamMatches.ARG_PERSPECTIVE) { type = NavType.StringType }
+                )
+            ) { entry ->
+                LiveMatchScreen(
+                    isCoach = RoleAccess.can(roles, RoleCapability.CREATE_TEAM, isCoachApproved),
+                    isPlayer = AppRole.PLAYER in roles,
+                    isGuardian = AppRole.PARENT in roles,
+                    teamIdFilter = entry.arguments?.getString(SportProRoute.TeamMatches.ARG_TEAM_ID),
+                    preferMember = entry.arguments?.getString(SportProRoute.TeamMatches.ARG_PERSPECTIVE) == "member",
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
             composable(SportProRoute.Announcements.route) {
                 AnnouncementsScreen(announcementFeed, coachApproved = isCoachApproved, isAdmin = isAdmin)
             }
@@ -443,7 +487,7 @@ fun SportProNavGraph(
             }
 
             composable(SportProRoute.Community.route) {
-                // La barra inferior ya tiene 5 destinos: Convocatorias (US-20) es una pestaña de Comunidad.
+                // Los avisos de pruebas abiertas son distintos de las convocatorias de un partido.
                 var communityTab by rememberSaveable { mutableIntStateOf(0) }
                 Column(modifier = Modifier.fillMaxSize()) {
                     PrimaryTabRow(
@@ -451,7 +495,7 @@ fun SportProNavGraph(
                         containerColor = MaterialTheme.colorScheme.background
                     ) {
                         Tab(selected = communityTab == 0, onClick = { communityTab = 0 }, text = { Text("PUBLICACIONES") })
-                        Tab(selected = communityTab == 1, onClick = { communityTab = 1 }, text = { Text("CONVOCATORIAS") })
+                        Tab(selected = communityTab == 1, onClick = { communityTab = 1 }, text = { Text("PRUEBAS ABIERTAS") })
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         if (communityTab == 0) {
@@ -479,7 +523,7 @@ fun SportProNavGraph(
             }
 
             composable(SportProRoute.CreateTryout.route) { entry ->
-                // Mismo ViewModel que la pestaña Convocatorias, como en CreatePost.
+                // Mismo ViewModel que la pestaña Pruebas abiertas, como en CreatePost.
                 val communityEntry = remember(entry) {
                     runCatching { navController.getBackStackEntry(SportProRoute.Community.route) }.getOrDefault(entry)
                 }
@@ -521,6 +565,7 @@ fun SportProNavGraph(
                     newlyCreatedTeamId = createdTeamId,
                     onNewTeamOpened = { backStackEntry?.savedStateHandle?.remove<String>("createdTeamId") },
                     onOpenEventCatalog = { team -> navController.navigate(SportProRoute.EventCatalog.create(team.id, team.name)) },
+                    onOpenMatches = { teamId, owner -> navController.navigate(SportProRoute.TeamMatches.create(teamId, owner)) },
                     onCreateTeamClick = {
                         navController.navigate(SportProRoute.CreateTeam.route)
                     }
@@ -589,97 +634,6 @@ fun SportProNavGraph(
             // ───────── US-21 · Moderación ─────────
             composable(SportProRoute.Moderation.route) {
                 ModerationScreen(onBack = { navController.popBackStack() })
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeScreenContent(
-    userEmail: String,
-    onLogout: () -> Unit,
-    isLoading: Boolean
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Sport",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Pro",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = "¡Bienvenido de nuevo!",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = userEmail,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = onLogout,
-                    enabled = !isLoading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF5252)
-                    )
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "CERRAR SESIÓN",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
             }
         }
     }

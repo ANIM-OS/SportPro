@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                             onToggleTheme = { isDarkTheme = !isDarkTheme }
                         )
                         Screen.HOME -> SportProNavGraph(
-                            userEmail = FirebaseAuth.getInstance().currentUser?.email ?: registeredEmail,
+                            userName = FirebaseAuth.getInstance().currentUser?.displayName,
                             roles = sessionRoles,
                             coachApproved = coachApproved,
                             onLogout = signOut,

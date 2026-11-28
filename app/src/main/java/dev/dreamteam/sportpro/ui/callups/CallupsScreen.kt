@@ -4,9 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -159,8 +162,11 @@ internal fun CoachMatchActions(team: Team, match: CallupMatch, enabled: Boolean,
             onDismiss = { editingMatch = false },
             onSaved = { editingMatch = false; onMessage("Partido guardado.") })
     }
-    OutlinedButton(enabled = enabled && !cancelling && editableMatch, onClick = { editingMatch = true }) { Text("Editar datos del partido") }
+    if (editableMatch) Button(enabled = enabled && !cancelling, onClick = { editingMatch = true },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Editar partido") }
     if (future && match.ownerId == myUid) OutlinedButton(enabled = enabled && !cancelling, onClick = { confirmCancel = true },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Cancelar partido") }
     if (!editableMatch && future) Text("El plazo de respuesta terminó; los datos del partido ya no se pueden editar.")
     if (!future) Text("El partido ya comenzó: la convocatoria es de solo lectura.")
@@ -190,6 +196,9 @@ internal fun CoachMatchPanel(
     var loadingRoster by remember { mutableStateOf(true) }
     var loadingSelection by remember { mutableStateOf(true) }
     var selectionLoadFailed by remember { mutableStateOf(false) }
+    var responses by remember { mutableStateOf<List<AvailabilityResponse>>(emptyList()) }
+    var responsesLoading by remember { mutableStateOf(true) }
+    var responsesError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(dirty) { onDirtyChange(dirty) }
@@ -206,6 +215,12 @@ internal fun CoachMatchPanel(
         }, { error = it; loadingSelection = false; selectionLoadFailed = true })
         onDispose { listener.remove(); onDirtyChange(false); onBusyChange(false) }
     }
+    DisposableEffect(match.id, match.teamId) {
+        val listener = AvailabilityRepository().coachResponses(match.id, match.teamId,
+            { responses = it; responsesLoading = false; responsesError = null },
+            { responsesLoading = false; responsesError = it })
+        onDispose { listener.remove() }
+    }
     val eligible = roster.filter { it.category == match.category }.distinctBy { it.userId }
     val eligibleIds = eligible.map { it.userId }.toSet()
     val invalid = selected - eligibleIds
@@ -213,84 +228,99 @@ internal fun CoachMatchPanel(
     val writeCost = callupWriteCost(selected, savedIds)
     val future = match.kickoff.toDate().time > System.currentTimeMillis()
     val editableMatch = future && match.responseDeadline.toDate().time > System.currentTimeMillis()
+    val canSelect = future && !busy && !loadingRoster && !loadingSelection && !selectionLoadFailed
+    val available = responses.count { it.playerId in savedIds && it.status == "AVAILABLE" }
+    val unavailable = responses.count { it.playerId in savedIds && it.status == "UNAVAILABLE" }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (showMatchHeader) {
-            Text("Rival: ${match.opponent}\nCategoría: ${match.category}\nFecha del partido: ${dateLabel(match.kickoff.toDate().time)} (hora local)")
+            Text("vs ${match.opponent}", style = MaterialTheme.typography.headlineSmall)
+            Text("${match.category} · ${dateLabel(match.kickoff.toDate().time)}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             CoachMatchActions(team, match, enabled = !busy && !dirty, onMessage = { message = it }, onCancelled = onCancelled)
-        } else if (!future) Text("El partido ya comenzó: la convocatoria es de solo lectura.")
+        }
         if (loadingRoster || loadingSelection) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (showMatchHeader) HorizontalDivider()
-        Text(if (showMatchHeader) "2. Jugadores convocados" else "Jugadores convocados", style = MaterialTheme.typography.titleMedium)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (showMatchHeader) Text("Convocatoria", style = MaterialTheme.typography.titleLarge)
+                Text("${selected.size} de ${eligible.size} jugadores seleccionados",
+                    style = MaterialTheme.typography.titleMedium)
+                when {
+                    dirty -> Text("Cambios sin guardar", color = MaterialTheme.colorScheme.primary)
+                    responsesLoading && savedIds.isNotEmpty() -> Text("Cargando respuestas…")
+                    savedIds.isNotEmpty() -> Text("$available disponibles · $unavailable no disponibles · ${savedIds.size - available - unavailable} sin respuesta",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Responden hasta ${dateLabel(match.responseDeadline.toDate().time)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (!future) Text("El partido comenzó. La convocatoria es de solo lectura.")
+        Text("Jugadores", style = MaterialTheme.typography.titleMedium)
         if (!loadingRoster && eligible.isEmpty()) {
-            Text("No hay jugadores en ${match.category}.", style = MaterialTheme.typography.bodyLarge)
-            Text("Añade jugadores a esta categoría desde Equipos → Plantilla y alineación general.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No hay jugadores en esta categoría. Agrégalos desde Equipos → Plantilla.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         eligible.forEach { player ->
-            Row {
-                Checkbox(modifier = Modifier.semantics { contentDescription = "Convocar a ${player.playerName}" }, checked = player.userId in selected, enabled = future && !busy && !loadingSelection,
-                    onCheckedChange = { checked ->
-                        val next = if (checked) selected + player.userId else selected - player.userId
+            val checked = player.userId in selected
+            val response = responses.firstOrNull { it.playerId == player.userId }
+            val status = when {
+                checked && player.userId !in savedIds -> "Se convocará al guardar"
+                !checked && player.userId in savedIds -> "Se retirará al guardar"
+                checked && response?.status == "AVAILABLE" -> "Disponible"
+                checked && response?.status == "UNAVAILABLE" -> "No disponible"
+                checked -> "Sin respuesta"
+                else -> "Sin convocar"
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(checked, enabled = canSelect, role = Role.Checkbox) { value ->
+                        val next = if (value) selected + player.userId else selected - player.userId
                         if (callupWriteCost(next, savedIds) > MAX_CALLUP_WRITE_COST) message = CALLUP_WRITE_LIMIT_MESSAGE
                         else { selected = next; dirty = selected != savedIds; message = null }
-                    })
-                Text(player.playerName, Modifier.padding(top = 12.dp))
+                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Checkbox(checked = checked, onCheckedChange = null, enabled = canSelect)
+                    Column(Modifier.weight(1f)) {
+                        Text(player.playerName, style = MaterialTheme.typography.bodyLarge)
+                        Text(status, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
         if (invalid.isNotEmpty() && !loadingRoster) {
             Text("${invalid.size} selecciones ya no pertenecen a esta categoría.")
             TextButton(enabled = !busy, onClick = { selected = selected.intersect(eligibleIds); dirty = true }) { Text("Retirar selecciones no válidas") }
         }
-        Text(if (selected.size == 1) "1 jugador seleccionado" else "${selected.size} jugadores seleccionados")
         if (future && !editableMatch && (selected - savedIds).isNotEmpty()) Text(
-            "El cierre de respuestas ya pasó: este jugador no podrá confirmar su disponibilidad",
+            "El plazo de respuesta cerró; los nuevos convocados no podrán confirmar asistencia.",
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        if (dirty) Text("Guarda para seguir seleccionando si alcanzas el límite de cambios por guardado.", style = MaterialTheme.typography.bodySmall)
-        if (!loadingSelection) {
-            val saved = !dirty && !busy && error == null && records.any { it.selected }
-            val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-            Surface(
-                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                shape = MaterialTheme.shapes.medium,
-                color = if (saved) (if (dark) Color(0xFF173C29) else Color(0xFFE5F5EA)) else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (saved) (if (dark) Color(0xFF9BE5AF) else Color(0xFF1B5E32)) else MaterialTheme.colorScheme.onSurfaceVariant
-            ) {
-                Text(
-                    when {
-                        busy -> "Guardando convocatoria…"
-                        error != null -> "No se pudo confirmar el estado de la convocatoria"
-                        dirty -> "Cambios sin guardar"
-                        saved -> "✓ Convocatoria guardada"
-                        else -> "No hay jugadores convocados"
-                    },
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+        if (dirty || busy) {
+            Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = dirty && writeCost <= MAX_CALLUP_WRITE_COST && !busy && !loadingRoster &&
+                    !loadingSelection && !selectionLoadFailed && invalid.isEmpty() && future,
+                onClick = {
+                    busy = true; error = null; message = null
+                    repository.saveSelections(match, selected, records)
+                        .addOnSuccessListener { dirty = false; message = null }
+                        .addOnFailureListener { error = saveCallupErrorMessage(it) }
+                        .addOnCompleteListener { busy = false }
+                }) { Text(if (busy) "Guardando…" else "Guardar convocatoria") }
+            if (dirty) TextButton(enabled = !busy, onClick = {
+                selected = savedIds; dirty = false; message = null
+            }) { Text("Descartar cambios") }
+        } else if (!loadingSelection && savedIds.isNotEmpty()) {
+            Text("✓ Convocatoria guardada", color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = dirty && writeCost <= MAX_CALLUP_WRITE_COST && !busy && !loadingRoster && !loadingSelection && !selectionLoadFailed && invalid.isEmpty() && future,
-            onClick = {
-                busy = true; error = null; message = null
-                repository.saveSelections(match, selected, records)
-                    .addOnSuccessListener { dirty = false; message = null }
-                    .addOnFailureListener { error = saveCallupErrorMessage(it) }
-                    .addOnCompleteListener { busy = false }
-            }) { Text(if (busy) "Guardando…" else "Guardar convocatoria") }
-        if (dirty) TextButton(enabled = !busy, onClick = {
-            selected = records.filter { it.selected }.map { it.playerId }.toSet(); dirty = false; message = null
-        }) { Text("Descartar cambios") }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-        if (!dirty && !busy && !loadingSelection && records.any { it.selected }) {
-            HorizontalDivider()
-            Text("Disponibilidad para el partido", style = MaterialTheme.typography.titleLarge)
-            Text("Fecha límite para responder: ${dateLabel(match.responseDeadline.toDate().time)} (hora local)")
-            Text("Hasta ese momento, el jugador o su tutor autorizado pueden indicar o cambiar si asistirán.")
-            CoachAvailability(match.id, match.teamId, records, roster)
+        responsesError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (!dirty && !busy && !loadingSelection && savedIds.isNotEmpty()) {
             if (onOpenLineup != null) {
-                HorizontalDivider()
-                Text("Alineación", style = MaterialTheme.typography.titleLarge)
-                Text("Organiza a los convocados como titulares o suplentes y asigna sus posiciones.")
-                OutlinedButton(onClick = { onOpenLineup(match) }) { Text("Alineación del partido") }
+                OutlinedButton(onClick = { onOpenLineup(match) }) { Text("Preparar alineación") }
             }
         }
     }
@@ -396,7 +426,8 @@ private fun MyCallups(repository: CallupRepository, hideWhenEmpty: Boolean = fal
 
 /** US-09/10: tarjeta del jugador. [onOpenLineup] null oculta el botón (en el detalle la alineación es otra pestaña). */
 @Composable
-internal fun PlayerMatchCard(row: PlayerCallup, repository: CallupRepository, onOpenLineup: ((CallupMatch) -> Unit)?) {
+internal fun PlayerMatchCard(row: PlayerCallup, repository: CallupRepository,
+    onOpenLineup: ((CallupMatch) -> Unit)?, showMatchSummary: Boolean = true) {
     var match by remember { mutableStateOf<CallupMatch?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loadingMatch by remember(row.matchId) { mutableStateOf(true) }
@@ -414,8 +445,10 @@ internal fun PlayerMatchCard(row: PlayerCallup, repository: CallupRepository, on
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (state == CallupCardState.CONVOCADO) "Estás convocado" else state.label, style = MaterialTheme.typography.titleSmall)
             // El partido en vivo no guarda el nombre del equipo: se toma de la copia de la convocatoria.
-            (match?.copy(teamName = row.encounter?.teamName.orEmpty()) ?: row.encounter)?.let { Text(encounterLabel(it)) }
-                ?: Text("El encuentro no está disponible")
+            if (showMatchSummary) {
+                (match?.copy(teamName = row.encounter?.teamName.orEmpty()) ?: row.encounter)?.let { Text(encounterLabel(it)) }
+                    ?: Text("El encuentro no está disponible")
+            } else if (match == null && row.encounter == null) Text("El encuentro no está disponible")
             if (loadingMatch) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state == CallupCardState.CANCELADO) {
                 Text("La entrenadora canceló este partido.")

@@ -68,7 +68,8 @@ import dev.dreamteam.sportpro.data.model.TeamMember
 import dev.dreamteam.sportpro.domain.access.TeamAccess
 
 @Composable
-fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, canUseCoachTools: Boolean, onBack: () -> Unit, onEmailInvite: (category: String) -> Unit, onOpenTeam: (Team) -> Unit = {}) {
+fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, canUseCoachTools: Boolean, onBack: () -> Unit,
+    onEmailInvite: (category: String) -> Unit, onOpenTeam: (Team) -> Unit = {}, onOpenMatches: () -> Unit = {}) {
     val state by viewModel.uiState.collectAsState()
     val owner = TeamAccess.canManage(team, userId)
     // Invitar, QR y alineaciones exigen aprobación; editar el equipo y su plantilla, no.
@@ -184,6 +185,12 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
                 if (team.city.isNotBlank()) Text("📍 ${team.city}")
                 if (team.description.isNotBlank()) Text(team.description)
                 Text("Categorías: ${team.categories.joinToString(" · ")}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (team.type == "EQUIPO") {
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onOpenMatches, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Ver partidos y convocatorias")
             }
         }
         if (owner && team.type == "ACADEMIA") {
