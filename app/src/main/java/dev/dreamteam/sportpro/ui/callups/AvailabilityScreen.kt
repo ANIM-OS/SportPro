@@ -32,12 +32,21 @@ internal fun AvailabilityActions(row: PlayerCallup, match: CallupMatch?) {
     var readError by remember(row.id) { mutableStateOf<String?>(null) }
     var saveError by remember(row.id) { mutableStateOf<String?>(null) }
     var message by remember(row.id) { mutableStateOf<String?>(null) }
+    var choice by remember(row.id) { mutableStateOf<Boolean?>(null) }
+    var editing by remember(row.id) { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis()) {
         while (true) { value = System.currentTimeMillis(); delay(1000) }
     }
     DisposableEffect(row.id) {
         val listener = repository.response(row.id,
-            { response = it; loading = false; readError = null },
+            {
+                response = it; loading = false; readError = null
+                if (!editing) choice = when (it?.status) {
+                    "AVAILABLE" -> true
+                    "UNAVAILABLE" -> false
+                    else -> null
+                }
+            },
             { readError = it; loading = false })
         onDispose { listener.remove() }
     }
@@ -48,17 +57,19 @@ internal fun AvailabilityActions(row: PlayerCallup, match: CallupMatch?) {
         }
     }
     val open = row.selected && match != null && now < match.responseDeadline.toDate().time && now < match.kickoff.toDate().time
-    if (row.selected || response != null) Text("${if (row.selected) "Disponibilidad" else "Respuesta anterior"}: ${statusLabel(response?.status)}")
+    if (row.selected || response != null) Text("${if (row.selected) "Tu respuesta" else "Respuesta anterior"}: ${statusLabel(response?.status)}",
+        style = MaterialTheme.typography.titleMedium)
     if (!row.selected) Text(if (response == null) "La convocatoria fue retirada." else "La convocatoria fue retirada; la respuesta anterior ya no cuenta.")
     if (response?.pending == true) Text("Cambio pendiente de confirmación del servidor.")
     response?.let { Text(if (it.respondedBy == row.playerId) "Respondió el jugador" else "Respondió un padre o tutor autorizado") }
-    match?.let { Text("Fecha límite para responder: ${dateLabel(it.responseDeadline.toDate().time)} (hora local)") }
+    match?.let { Text("Responde hasta ${dateLabel(it.responseDeadline.toDate().time)}",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     if (row.selected && match != null && !open) Text("El plazo para responder está cerrado.")
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     val submit: (Boolean) -> Unit = { available ->
         busy = true; saveError = null; message = null
         repository.respond(row, available)
-            .addOnSuccessListener { message = "Respuesta guardada" }
+            .addOnSuccessListener { editing = false; message = "Respuesta guardada" }
             .addOnFailureListener { failure ->
                 val denied = generateSequence<Throwable>(failure) { it.cause }.take(5)
                     .any { (it as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED }
@@ -68,13 +79,23 @@ internal fun AvailabilityActions(row: PlayerCallup, match: CallupMatch?) {
             .addOnCompleteListener { busy = false }
     }
     val enabled = open && !busy && !loading && readError == null && response?.pending != true
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = response?.status == "AVAILABLE", enabled = enabled,
-            onClick = { submit(true) }, label = { Text("Disponible") })
-        FilterChip(selected = response?.status == "UNAVAILABLE", enabled = enabled,
-            onClick = { submit(false) }, label = { Text("No disponible") })
+    val savedChoice = when (response?.status) {
+        "AVAILABLE" -> true
+        "UNAVAILABLE" -> false
+        else -> null
     }
-    if (busy) Text("Guardando respuesta…")
+    if (open) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = choice == true, enabled = enabled,
+            onClick = { choice = true; editing = savedChoice != true; message = null }, label = { Text("Sí, asistiré") })
+        FilterChip(selected = choice == false, enabled = enabled,
+            onClick = { choice = false; editing = savedChoice != false; message = null }, label = { Text("No asistiré") })
+    }
+    if (open && editing && choice != null) {
+        Button(enabled = enabled, onClick = { choice?.let(submit) }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (busy) "Guardando…" else "Guardar respuesta")
+        }
+    }
+    if (busy && !open) Text("Guardando respuesta…")
     readError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     message?.let { Text(it) }
@@ -107,7 +128,8 @@ private fun shortDateLabel(millis: Long): String =
     java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.forLanguageTag("es-PE")).format(java.util.Date(millis))
 
 @Composable
-internal fun GuardianCallups(repository: CallupRepository, onOpenLineup: (CallupMatch, GuardianLineupView) -> Unit = { _, _ -> }) {
+internal fun GuardianCallups(repository: CallupRepository, linkOnly: Boolean = false,
+    onOpenLineup: (CallupMatch, GuardianLineupView) -> Unit = { _, _ -> }) {
     val profiles = remember { PlayerProfileRepository() }
     var links by remember { mutableStateOf<List<GuardianLink>>(emptyList()) }
     var pendingInvites by remember { mutableStateOf<List<GuardianInvite>>(emptyList()) }
@@ -121,9 +143,10 @@ internal fun GuardianCallups(repository: CallupRepository, onOpenLineup: (Callup
     var claiming by remember { mutableStateOf(false) }
     var claimMessage by remember { mutableStateOf<String?>(null) }
     var claimError by remember { mutableStateOf(false) }
-    Text("Como padre o tutor", style = MaterialTheme.typography.titleLarge)
+    if (!linkOnly) Text("Como padre o tutor", style = MaterialTheme.typography.titleLarge)
     if (!verified) {
-        Text("Verifica tu correo para consultar las convocatorias de tus jugadores vinculados.")
+        Text(if (linkOnly) "Verifica tu correo para vincular a un jugador."
+            else "Verifica tu correo para consultar las convocatorias de tus jugadores vinculados.")
         TextButton(enabled = !checking && user != null, onClick = {
             checking = true; verificationMessage = null
             user?.sendEmailVerification()
@@ -170,7 +193,12 @@ internal fun GuardianCallups(repository: CallupRepository, onOpenLineup: (Callup
             { claiming = false; claimError = true; claimMessage = it })
     }) { Text(if (claiming) "Aceptando…" else "Solicitar vínculo") }
     claimMessage?.let { Text(it, color = if (claimError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
-    links.forEach { link -> key(link.id) { GuardianPlayerCallups(link, repository, onOpenLineup) } }
+    if (linkOnly) {
+        if (links.isNotEmpty()) {
+            Text("Jugadores vinculados", style = MaterialTheme.typography.titleMedium)
+            links.forEach { link -> Text(link.playerName) }
+        }
+    } else links.forEach { link -> key(link.id) { GuardianPlayerCallups(link, repository, onOpenLineup) } }
 }
 
 @Composable
@@ -191,7 +219,8 @@ private fun GuardianPlayerCallups(link: GuardianLink, repository: CallupReposito
 
 /** US-10: tarjeta del tutor. [onOpenLineup] null oculta el botón (en el detalle la alineación es otra pestaña). */
 @Composable
-internal fun GuardianCallupCard(row: PlayerCallup, playerName: String, repository: CallupRepository, onOpenLineup: ((CallupMatch, GuardianLineupView) -> Unit)?) {
+internal fun GuardianCallupCard(row: PlayerCallup, playerName: String, repository: CallupRepository,
+    onOpenLineup: ((CallupMatch, GuardianLineupView) -> Unit)?, showMatchSummary: Boolean = true) {
     val lineups = remember { MatchLineupRepository() }
     var opening by remember(row.id) { mutableStateOf(false) }
     var openError by remember(row.id) { mutableStateOf<String?>(null) }
@@ -206,8 +235,10 @@ internal fun GuardianCallupCard(row: PlayerCallup, playerName: String, repositor
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(state.label, style = MaterialTheme.typography.titleSmall)
-            row.encounter?.let { Text(encounterLabel(it)) }
-                ?: Text("El entrenador debe actualizar los datos de esta convocatoria anterior.")
+            if (showMatchSummary) {
+                row.encounter?.let { Text(encounterLabel(it)) }
+                    ?: Text("El entrenador debe actualizar los datos de esta convocatoria anterior.")
+            } else if (row.encounter == null) Text("El entrenador debe actualizar los datos de esta convocatoria anterior.")
             if (state == CallupCardState.CANCELADO) Text("La entrenadora canceló este partido.")
             else {
                 AvailabilityActions(row, row.encounter)

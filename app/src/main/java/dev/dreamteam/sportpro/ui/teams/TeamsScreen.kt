@@ -18,9 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +40,8 @@ import dev.dreamteam.sportpro.domain.access.TeamAccess
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import dev.dreamteam.sportpro.ui.callups.CallupRepository
+import dev.dreamteam.sportpro.ui.callups.GuardianCallups
 
 @Composable
 fun TeamsScreen(
@@ -50,11 +52,19 @@ fun TeamsScreen(
     newlyCreatedTeamId: String? = null,
     onNewTeamOpened: () -> Unit = {},
     onOpenEventCatalog: (Team) -> Unit = {},
+    onOpenMatches: (String, Boolean) -> Unit = { _, _ -> },
     viewModel: TeamsViewModel = viewModel()
 ) {
-    var showCallupDraft by remember { mutableStateOf(false) }
-    if (showCallupDraft && (canCreateTeam || canJoinWithCode || canRespondAsGuardian)) {
-        dev.dreamteam.sportpro.ui.callups.CallupsScreen(canManage = canCreateTeam, isGuardian = canRespondAsGuardian, isPlayer = canJoinWithCode, onBack = { showCallupDraft = false })
+    var showGuardianLinks by rememberSaveable { mutableStateOf(false) }
+    if (showGuardianLinks && canRespondAsGuardian) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = { showGuardianLinks = false }) { Text("← Equipos") }
+            Text("Vincular jugador", style = MaterialTheme.typography.headlineSmall)
+            Text("Cuando el jugador confirme el vínculo, sus partidos aparecerán en Partidos.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GuardianCallups(remember { CallupRepository() }, linkOnly = true)
+        }
         return
     }
     val uiState by viewModel.uiState.collectAsState()
@@ -64,8 +74,8 @@ fun TeamsScreen(
     var editingTeam by remember { mutableStateOf<Team?>(null) }
     var deletingTeam by remember { mutableStateOf<Team?>(null) }
     var photoTeam by remember { mutableStateOf<Team?>(null) }
-    var selectedTeamId by remember { mutableStateOf<String?>(null) }
-    var returnToTeamId by remember { mutableStateOf<String?>(null) }
+    var selectedTeamId by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnToTeamId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scanner = remember(context) {
         GmsBarcodeScanning.getClient(context,
@@ -193,6 +203,7 @@ fun TeamsScreen(
     if (selectedTeam != null) {
         TeamManagementScreen(selectedTeam, uiState.currentUserId, viewModel,
             canUseCoachTools = canCreateTeam,
+            onOpenMatches = { onOpenMatches(selectedTeam.id, TeamAccess.canManage(selectedTeam, uiState.currentUserId)) },
             onBack = {
                 selectedTeamId = returnToTeamId
                 returnToTeamId = null
@@ -238,36 +249,11 @@ fun TeamsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (canCreateTeam || canJoinWithCode || canRespondAsGuardian) {
-            Card(
-                onClick = { showCallupDraft = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Convocatorias por partido", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (canCreateTeam) "Convoca jugadores, consulta sus respuestas y arma la alineación."
-                            else if (canRespondAsGuardian) "Consulta los partidos y confirma la asistencia de tus jugadores."
-                            else "Consulta tus partidos y confirma si puedes asistir.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            if (canCreateTeam) "Gestionar convocatorias" else "Ver convocatorias",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
-                }
+        if (canRespondAsGuardian) {
+            OutlinedButton(onClick = { showGuardianLinks = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Vincular jugador como tutor")
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
 
         if (!canCreateTeam && !uiState.emailVerified) {
