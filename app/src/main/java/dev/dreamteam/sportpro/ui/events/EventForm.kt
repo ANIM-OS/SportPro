@@ -1,5 +1,6 @@
 package dev.dreamteam.sportpro.ui.events
 
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*

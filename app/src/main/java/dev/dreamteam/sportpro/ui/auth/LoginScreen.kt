@@ -1,5 +1,8 @@
 package dev.dreamteam.sportpro.ui.auth
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.AppButtonShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -78,7 +81,7 @@ fun LoginScreen(
 
                 Surface(
                     onClick = onToggleTheme,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppButtonShape,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
                 ) {

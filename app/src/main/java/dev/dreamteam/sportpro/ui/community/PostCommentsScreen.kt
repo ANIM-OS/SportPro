@@ -1,5 +1,8 @@
 package dev.dreamteam.sportpro.ui.community
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn

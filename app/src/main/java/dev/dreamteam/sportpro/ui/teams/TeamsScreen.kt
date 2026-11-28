@@ -1,5 +1,8 @@
 package dev.dreamteam.sportpro.ui.teams
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -659,11 +662,11 @@ private fun TeamDetailsDialog(
             Button(
                 enabled = !saving && name.isNotBlank(),
                 onClick = { onSave(TeamDetails(name, city, description)) },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text(if (saving) "Guardando…" else "Guardar", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { OutlinedButton(onClick = onDismiss, enabled = !saving, shape = RoundedCornerShape(10.dp)) { Text("Cancelar") } },
+        dismissButton = { OutlinedButton(onClick = onDismiss, enabled = !saving, shape = RoundedCornerShape(12.dp)) { Text("Cancelar") } },
         shape = RoundedCornerShape(16.dp)
     )
 }
@@ -724,7 +727,7 @@ private fun TeamInviteCard(
                     enabled = !processing && !alreadyMember,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Aceptar", fontWeight = FontWeight.Bold)
                 }
@@ -732,7 +735,7 @@ private fun TeamInviteCard(
                     onClick = onDecline,
                     enabled = !processing,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Text("Rechazar", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)

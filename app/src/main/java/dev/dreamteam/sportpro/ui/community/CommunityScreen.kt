@@ -29,7 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import dev.dreamteam.sportpro.ui.components.TextButton
+import dev.dreamteam.sportpro.ui.components.AppButtonShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -85,7 +86,7 @@ fun CommunityScreen(
                     onClick = onCreatePostClick,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = CircleShape
+                    shape = AppButtonShape
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,

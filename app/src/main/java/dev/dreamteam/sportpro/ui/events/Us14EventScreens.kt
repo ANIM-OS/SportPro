@@ -1,6 +1,9 @@
 
 package dev.dreamteam.sportpro.ui.events
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

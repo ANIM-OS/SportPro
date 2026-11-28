@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +53,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -87,6 +86,8 @@ import androidx.navigation.compose.rememberNavController
 import dev.dreamteam.sportpro.ui.auth.AppRole
 import dev.dreamteam.sportpro.ui.auth.RoleAccess
 import dev.dreamteam.sportpro.ui.auth.RoleCapability
+import dev.dreamteam.sportpro.ui.theme.InterFontFamily
+import dev.dreamteam.sportpro.ui.components.AppButtonShape
 import dev.dreamteam.sportpro.ui.community.CommunityScreen
 import dev.dreamteam.sportpro.ui.community.CommunityViewModel
 import dev.dreamteam.sportpro.ui.community.CreatePostScreen
@@ -292,6 +293,7 @@ fun SportProNavGraph(
                                 text = logo,
                                 style = TextStyle(
                                     color = MaterialTheme.colorScheme.onBackground,
+                                    fontFamily = InterFontFamily,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = (-0.5).sp
                                 ),
@@ -329,7 +331,7 @@ fun SportProNavGraph(
                         // Theme toggle pill button
                         Surface(
                             onClick = onToggleTheme,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppButtonShape,
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
                             modifier = Modifier.padding(end = if (compact) 2.dp else 4.dp)
