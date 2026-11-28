@@ -102,8 +102,14 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
     val access = MatchEvents.access(entry.role, entry.callupSelected, cancelled)
     var tab by rememberSaveable(entry.match.id) { mutableStateOf(MatchTab.INFO) }
     if (tab !in access.tabs) tab = MatchTab.INFO
+    // US-23/24: pestaña Resumen aparte de MatchTab (solo la dueña y el admin la leen; ver matchSummaries).
+    val showSummary = !cancelled && MatchTab.LIVE in access.tabs &&
+        (entry.viewer is MatchViewer.Owner || entry.viewer == MatchViewer.Admin)
+    var summaryOpen by rememberSaveable(entry.match.id) { mutableStateOf(false) }
+    if (!showSummary) summaryOpen = false
     var callupDirty by remember { mutableStateOf(false) }
     var pendingTab by remember { mutableStateOf<MatchTab?>(null) }
+    var pendingSummary by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf<LiveScreen?>(null) }
     val ctx = MatchEventContext(match.id, match.teamId, match.category, match.kickoff.toDate().time, teamName.ifBlank { "Nuestro equipo" }, match.opponent,
@@ -142,15 +148,16 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
     }
 
     BackHandler { leave() }
-    if (confirmLeave || pendingTab != null) AlertDialog(onDismissRequest = { confirmLeave = false; pendingTab = null },
+    if (confirmLeave || pendingTab != null || pendingSummary) AlertDialog(onDismissRequest = { confirmLeave = false; pendingTab = null; pendingSummary = false },
         title = { Text("¿Salir sin guardar?") }, text = { Text("Se perderán los cambios pendientes de la convocatoria.") },
         confirmButton = { TextButton(onClick = {
             callupDirty = false
             val next = pendingTab
-            confirmLeave = false; pendingTab = null
-            if (next != null) tab = next else onBack()
+            val toSummary = pendingSummary
+            confirmLeave = false; pendingTab = null; pendingSummary = false
+            if (toSummary) summaryOpen = true else if (next != null) tab = next else onBack()
         }) { Text("Salir") } },
-        dismissButton = { TextButton(onClick = { confirmLeave = false; pendingTab = null }) { Text("Seguir editando") } })
+        dismissButton = { TextButton(onClick = { confirmLeave = false; pendingTab = null; pendingSummary = false }) { Text("Seguir editando") } })
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -158,15 +165,23 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
             Text("${teamName.ifBlank { "Partido" }} vs ${match.opponent}", style = MaterialTheme.typography.headlineSmall)
             Text("${match.category} · ${dateLabel(match.kickoff.toDate().time)}", style = MaterialTheme.typography.bodyMedium)
         }
-        if (access.tabs.size > 1) TabRow(selectedTabIndex = access.tabs.indexOf(tab).coerceAtLeast(0)) {
+        if (access.tabs.size > 1) PrimaryScrollableTabRow(selectedTabIndex = if (summaryOpen) access.tabs.size else access.tabs.indexOf(tab).coerceAtLeast(0),
+            edgePadding = 8.dp) {
             access.tabs.forEach { option ->
-                Tab(selected = tab == option, text = { Text(option.label) }, onClick = {
-                    if (tab == MatchTab.CALLUP && callupDirty && option != MatchTab.CALLUP) pendingTab = option else tab = option
+                Tab(selected = !summaryOpen && tab == option, text = { Text(option.label) }, onClick = {
+                    if (tab == MatchTab.CALLUP && callupDirty && option != MatchTab.CALLUP && !summaryOpen) pendingTab = option
+                    else { tab = option; summaryOpen = false }
                 })
             }
+            if (showSummary) Tab(selected = summaryOpen, text = { Text("Resumen") }, onClick = {
+                if (!summaryOpen && tab == MatchTab.CALLUP && callupDirty) pendingSummary = true else summaryOpen = true
+            })
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
+            if (summaryOpen) MatchSummaryTab(ctx, events,
+                canEdit = entry.viewer is MatchViewer.Owner && match.ownerId == FirebaseAuth.getInstance().currentUser?.uid,
+                eventsError = eventsError)
+            else when (tab) {
                 MatchTab.INFO -> InfoTab(entry, match, teamName, cancelled, callupDirty, callups, onCancelled = { onBack() })
                 MatchTab.CALLUP -> CallupTab(entry, match, callups, adminSelections) { callupDirty = it }
                 MatchTab.LINEUP -> LineupTab(entry, match, guardianAccess, onBack = leave)

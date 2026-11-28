@@ -1393,6 +1393,74 @@ service cloud.firestore {
 
 
     // =========================
+    // US-23/24: RESUMEN DEL PARTIDO CON IA (matchSummaries/{matchId})
+    // =========================
+    // Los hechos los calcula la app; aquí se guarda la narración: aiDraft (texto de la IA, no se edita)
+    // y text (revisado). Solo la entrenadora dueña aprobada crea y edita, en DRAFT; APPROVED ya no cambia.
+    // Leen la dueña del equipo y el admin. Peor caso: 5 documentos (users, coachApprovals, teams,
+    // matchFixtures y admins).
+    function summaryFixtureOwner(matchId) {
+      return get(/databases/$(database)/documents/matchFixtures/$(matchId)).data.ownerId == request.auth.uid;
+    }
+
+    match /matchSummaries/{matchId} {
+      function validSummaryText(t) {
+        return t is string && t.size() > 0 && t.size() <= 4000;
+      }
+
+      // resource == null: la dueña del partido puede ver que aún no hay resumen.
+      allow read: if request.auth != null && (
+        (resource == null ? summaryFixtureOwner(matchId) : ownsCallupTeam(resource.data.teamId))
+        || isAdmin()
+      );
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll(['teamId', 'matchId', 'aiDraft', 'text', 'status', 'model', 'generatedAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['teamId', 'matchId', 'aiDraft', 'text', 'status', 'model', 'generatedAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.matchId == matchId
+        && callupOwnsTeam(request.resource.data.teamId)
+        && get(/databases/$(database)/documents/matchFixtures/$(matchId)).data.teamId == request.resource.data.teamId
+        && summaryFixtureOwner(matchId)
+        && get(/databases/$(database)/documents/matchFixtures/$(matchId)).data.kickoff <= request.time
+        && request.resource.data.status == 'DRAFT'
+        && validSummaryText(request.resource.data.aiDraft)
+        && request.resource.data.text == request.resource.data.aiDraft
+        && request.resource.data.model is string && request.resource.data.model.size() <= 80
+        && request.resource.data.generatedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      // En DRAFT: editar el texto, volver a generar (aiDraft solo cambia junto con generatedAt y con
+      // text == aiDraft) o aprobar (approvedBy/approvedAt de quien aprueba y en este instante).
+      allow update: if request.auth != null
+        && resource.data.status == 'DRAFT'
+        && callupOwnsTeam(resource.data.teamId)
+        && validSummaryText(request.resource.data.text)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedBy', 'updatedAt'])
+            && request.resource.data.status == 'DRAFT')
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiDraft', 'text', 'model', 'generatedAt', 'updatedBy', 'updatedAt'])
+            && request.resource.data.status == 'DRAFT'
+            && validSummaryText(request.resource.data.aiDraft)
+            && request.resource.data.text == request.resource.data.aiDraft
+            && request.resource.data.model is string && request.resource.data.model.size() <= 80
+            && request.resource.data.generatedAt == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'status', 'approvedBy', 'approvedAt', 'updatedBy', 'updatedAt'])
+            && request.resource.data.status == 'APPROVED'
+            && request.resource.data.approvedBy == request.auth.uid
+            && request.resource.data.approvedAt == request.time)
+        );
+
+      // Solo para la cascada al eliminar el equipo (US-03) o cancelar un partido futuro (US-09); la app
+      // nunca borra un resumen suelto. Borrar uno que no existe lo puede la dueña del partido.
+      allow delete: if request.auth != null
+        && (resource == null ? summaryFixtureOwner(matchId) : ownsCallupTeam(resource.data.teamId));
+    }
+
+
+    // =========================
     // US-04 a US-08: ENTRENAMIENTOS Y JUGADORES
     // =========================
 
