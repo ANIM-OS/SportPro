@@ -45,20 +45,22 @@ Los roles y permisos serán administrados por SPORT PRO independientemente del m
 
 ## Inteligencia Artificial
 
-SPORT PRO contempla el uso de inteligencia artificial para generar resúmenes de partidos a partir de los eventos registrados en la plataforma.
+SPORT PRO genera resúmenes de partidos con inteligencia artificial a partir de los eventos registrados (US-23 y US-24). Criterios en [`docs/criterios-us23-24.md`](docs/criterios-us23-24.md).
 
-El flujo previsto es:
+El flujo es:
 
 `Partido → Eventos → IA → Borrador → Revisión del entrenador → Aprobación`
 
-Actualmente esta funcionalidad se encuentra simulada dentro del prototipo. La integración definitiva se realizará desde el backend para evitar exponer credenciales en el cliente.
+La entrenadora dueña aprobada abre la pestaña **Resumen** de un partido finalizado y pulsa **Generar resumen con IA**. La app calcula los hechos (marcador, goles, tarjetas, cambios y cifras) con los eventos válidos y los muestra aparte; la IA solo redacta la narración con esos mismos eventos, sin observaciones libres, categoría, contacto ni datos físicos. Sin eventos válidos no se genera. La entrenadora edita el texto y lo aprueba con confirmación; la versión aprobada queda guardada en `matchSummaries/{matchId}` junto al borrador original de la IA y ya no se puede editar. El admin lo ve en solo lectura.
+
+La IA se llama desde la app con **Firebase AI Logic** y la **Gemini Developer API** (`GenerativeBackend.googleAI()`), que funciona en el plan Spark sin Cloud Functions. La clave de Gemini la gestiona Firebase y no está en el código ni en el APK. Para activarla: consola de Firebase → **AI Logic** → **Comenzar** → **Gemini Developer API**. Si se agota la cuota gratuita, la app lo avisa.
 
 ## Tecnologías
 * Android Studio
 * Kotlin
 * Firebase Authentication
 * Firebase / Firestore
-* Gemini API 
+* Firebase AI Logic (Gemini Developer API)
 * Git y GitHub
 
 ## Estado del proyecto
@@ -73,7 +75,7 @@ Próximos objetivos:
 * [ ] Completar el sistema de roles y permisos.
 * [ ] Completar la gestión de equipos y jugadores.
 * [ ] Desarrollar estadísticas.
-* [ ] Integrar la generación de resúmenes mediante IA.
+* [x] Integrar la generación de resúmenes mediante IA.
 
 ## Seguridad
 
@@ -284,7 +286,8 @@ Estadísticas, US-15/16). Los anuncios (US-17) se prueban con
 `tests/announcements/client-announcements-check.mjs` y las publicaciones de la comunidad
 (US-18) con `tests/community/client-community-check.mjs`; los comentarios y reacciones (US-19)
 con `tests/community/client-comments-check.mjs`, y los avisos de pruebas (US-20) con
-`tests/tryouts/client-tryouts-check.mjs`.
+`tests/tryouts/client-tryouts-check.mjs`. El resumen del partido (US-23/24) se prueba con
+`tests/summaries/client-summaries-check.mjs`.
 Solo utiliza `demo-sportpro` en localhost; sus cuentas y datos ficticios no funcionan
 en SportPro ni se migran al Firebase compartido. La interfaz de los datos de prueba
 está en http://127.0.0.1:4000/firestore. No ejecutar `firebase deploy` para estas pruebas.

@@ -114,8 +114,16 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
         })
     }
     if (tab !in visibleTabs) tab = visibleTabs.first()
+    // US-23/24: pestaña "Resumen IA" aparte de MatchTab (solo la dueña y el admin la leen; ver matchSummaries).
+    val showSummary = !cancelled && MatchTab.LIVE in access.tabs &&
+        (entry.viewer is MatchViewer.Owner || entry.viewer == MatchViewer.Admin)
+    var summaryOpen by rememberSaveable(entry.match.id) { mutableStateOf(false) }
+    if (!showSummary) summaryOpen = false
+    // null = pestaña del resumen con IA.
+    val tabItems: List<MatchTab?> = if (showSummary) visibleTabs + null else visibleTabs
     var callupDirty by remember { mutableStateOf(false) }
     var pendingTab by remember { mutableStateOf<MatchTab?>(null) }
+    var pendingSummary by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf<LiveScreen?>(null) }
     val ctx = MatchEventContext(match.id, match.teamId, match.category, match.kickoff.toDate().time, teamName.ifBlank { "Nuestro equipo" }, match.opponent,
@@ -154,15 +162,16 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
     }
 
     BackHandler { leave() }
-    if (confirmLeave || pendingTab != null) AlertDialog(onDismissRequest = { confirmLeave = false; pendingTab = null },
+    if (confirmLeave || pendingTab != null || pendingSummary) AlertDialog(onDismissRequest = { confirmLeave = false; pendingTab = null; pendingSummary = false },
         title = { Text("¿Salir sin guardar?") }, text = { Text("Se perderán los cambios pendientes de la convocatoria.") },
         confirmButton = { TextButton(onClick = {
             callupDirty = false
             val next = pendingTab
-            confirmLeave = false; pendingTab = null
-            if (next != null) tab = next else onBack()
+            val toSummary = pendingSummary
+            confirmLeave = false; pendingTab = null; pendingSummary = false
+            if (toSummary) summaryOpen = true else if (next != null) { tab = next; summaryOpen = false } else onBack()
         }) { Text("Salir") } },
-        dismissButton = { TextButton(onClick = { confirmLeave = false; pendingTab = null }) { Text("Seguir editando") } })
+        dismissButton = { TextButton(onClick = { confirmLeave = false; pendingTab = null; pendingSummary = false }) { Text("Seguir editando") } })
 
     val headerNow = rememberMinuteClock()
     val headerStatus = if (cancelled) MatchStatus.CANCELLED else match.status(headerNow)
@@ -188,17 +197,21 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
                     }
                 }
             }
-            if (visibleTabs.size > 1) {
-                visibleTabs.chunked(2).forEach { row ->
+            if (tabItems.size > 1) {
+                tabItems.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { option ->
-                            val selected = tab == option
+                            val selected = if (option == null) summaryOpen else !summaryOpen && tab == option
                             Surface(
                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(
                                     selected = selected, role = Role.Tab,
                                     onClick = {
-                                        if (tab == MatchTab.CALLUP && callupDirty && option != MatchTab.CALLUP)
-                                            pendingTab = option else tab = option
+                                        val leavingDirtyCallup = !summaryOpen && tab == MatchTab.CALLUP && callupDirty
+                                        when {
+                                            option == null -> if (leavingDirtyCallup) pendingSummary = true else summaryOpen = true
+                                            leavingDirtyCallup && option != MatchTab.CALLUP -> pendingTab = option
+                                            else -> { tab = option; summaryOpen = false }
+                                        }
                                     }
                                 ),
                                 shape = RoundedCornerShape(10.dp),
@@ -210,6 +223,7 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
                                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                                     contentAlignment = androidx.compose.ui.Alignment.Center) {
                                     Text(when (option) {
+                                        null -> "Resumen IA"
                                         MatchTab.INFO -> if (entry.viewer is MatchViewer.Owner) "Acciones" else "Resumen"
                                         MatchTab.LIVE -> "En vivo"
                                         else -> option.label
@@ -224,7 +238,10 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
+            if (summaryOpen) MatchSummaryTab(ctx, events,
+                canEdit = entry.viewer is MatchViewer.Owner && match.ownerId == FirebaseAuth.getInstance().currentUser?.uid,
+                eventsError = eventsError)
+            else when (tab) {
                 MatchTab.INFO -> InfoTab(entry, match, cancelled, callupDirty, callups, onCancelled = { onBack() })
                 MatchTab.CALLUP -> CallupTab(entry, match, callups, adminSelections) { callupDirty = it }
                 MatchTab.LINEUP -> LineupTab(entry, match, guardianAccess, onBack = leave)
