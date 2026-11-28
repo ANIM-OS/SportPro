@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import dev.dreamteam.sportpro.data.repository.MonthlyFeeRepository
@@ -34,10 +33,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material3.Button
@@ -98,6 +96,7 @@ import dev.dreamteam.sportpro.ui.teams.TeamsScreen
 import dev.dreamteam.sportpro.ui.teams.CreateTeamScreen
 import dev.dreamteam.sportpro.ui.teams.TeamsViewModel
 import dev.dreamteam.sportpro.ui.live.LiveMatchScreen
+import dev.dreamteam.sportpro.ui.more.MoreScreen
 import dev.dreamteam.sportpro.ui.statistics.StatisticsScreen
 
 sealed class SportProRoute(
@@ -122,6 +121,11 @@ sealed class SportProRoute(
     data object Community : SportProRoute(
         route = "community",
         title = "Comunidad"
+    )
+
+    data object More : SportProRoute(
+        route = "more",
+        title = "Más"
     )
 
     // ── US-17 · Anuncios internos por equipo ──
@@ -201,11 +205,14 @@ fun SportProNavGraph(
     val menuItems = listOf(
         SportProRoute.Home,
         SportProRoute.Live,
-        SportProRoute.Statistics,
-        SportProRoute.Community,
-        SportProRoute.Announcements,
         SportProRoute.Teams,
-        SportProRoute.Training
+        SportProRoute.Community,
+        SportProRoute.More
+    )
+    val moreRoutes = setOf(
+        SportProRoute.Announcements.route,
+        SportProRoute.Statistics.route,
+        SportProRoute.Training.route
     )
 
     // US-17: anuncios en tiempo real, contador de no leídos y temas FCM de los equipos del usuario.
@@ -342,37 +349,37 @@ fun SportProNavGraph(
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
                 menuItems.forEach { item ->
-                    val selected = currentRoute == item.route
+                    val selected = currentRoute == item.route || (item == SportProRoute.More && currentRoute in moreRoutes)
 
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
-                            navController.navigate(item.route) {
-                                popUpTo(
-                                    navController.graph.startDestinationId
-                                ) {
-                                    saveState = true
+                            if (item == SportProRoute.More && currentRoute in moreRoutes) {
+                                navController.popBackStack(SportProRoute.More.route, inclusive = false)
+                            } else if (currentRoute != item.route) {
+                                navController.navigate(item.route) {
+                                    popUpTo(navController.graph.startDestinationId) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = item != SportProRoute.More
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         },
                         icon = {
-                            val unread = if (item == SportProRoute.Announcements) announcementFeed.unread else 0
+                            val unread = if (item == SportProRoute.More) announcementFeed.unread else 0
                             BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
                             Icon(
                                 imageVector = when (item) {
                                     SportProRoute.Home -> Icons.Default.Home
                                     SportProRoute.Live -> Icons.Default.SportsSoccer
-                                    SportProRoute.Statistics -> Icons.Default.BarChart
                                     SportProRoute.Community -> Icons.Default.Groups
-                                    SportProRoute.Announcements -> Icons.Default.Campaign
                                     SportProRoute.Teams -> Icons.Default.Shield
-                                    SportProRoute.Training -> Icons.Default.FitnessCenter
+                                    SportProRoute.More -> Icons.Default.MoreHoriz
                                     // CreatePost, CreateTeam y las rutas de US-12/13/14/19 no están en la barra
                                     else -> Icons.Default.Add
                                 },
-                                contentDescription = if (unread > 0) "${item.title}, $unread sin leer" else item.title
+                                contentDescription = if (unread > 0) "Más, $unread anuncios sin leer" else item.title
                             )
                             }
                         },
@@ -406,6 +413,15 @@ fun SportProNavGraph(
                     userEmail = userEmail,
                     onLogout = onLogout,
                     isLoading = isLoading
+                )
+            }
+
+            composable(SportProRoute.More.route) {
+                MoreScreen(
+                    unreadAnnouncements = announcementFeed.unread,
+                    onOpenAnnouncements = { navController.navigate(SportProRoute.Announcements.route) },
+                    onOpenTraining = { navController.navigate(SportProRoute.Training.route) },
+                    onOpenStatistics = { navController.navigate(SportProRoute.Statistics.route) }
                 )
             }
 
