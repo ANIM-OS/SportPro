@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -231,6 +232,16 @@ fun SportProNavGraph(
     val currentRoute = currentBackStackEntry?.destination?.route
     val isCoachApproved = coachApproved == true
     val coachPending = AppRole.COACH in roles && coachApproved == false
+    val openMainTab: (SportProRoute) -> Unit = { item ->
+        if (item == SportProRoute.More && currentRoute in moreRoutes) {
+            navController.popBackStack(SportProRoute.More.route, inclusive = false)
+        } else if (currentRoute != item.route || item == SportProRoute.Teams) {
+            navController.navigate(item.route) {
+                popUpTo(navController.graph.startDestinationId)
+                launchSingleTop = true
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -354,19 +365,8 @@ fun SportProNavGraph(
 
                     NavigationBarItem(
                         selected = selected,
-                        onClick = {
-                            if (item == SportProRoute.More && currentRoute in moreRoutes) {
-                                navController.popBackStack(SportProRoute.More.route, inclusive = false)
-                            } else if (currentRoute != item.route) {
-                                navController.navigate(item.route) {
-                                    popUpTo(navController.graph.startDestinationId) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = item != SportProRoute.More
-                                }
-                            }
-                        },
+                        modifier = Modifier.testTag("tab_${item.route}"),
+                        onClick = { openMainTab(item) },
                         icon = {
                             val unread = if (item == SportProRoute.More) announcementFeed.unread else 0
                             BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
@@ -387,7 +387,7 @@ fun SportProNavGraph(
                         label = {
                             Text(
                                 text = item.title,
-                                fontSize = 10.sp
+                                style = MaterialTheme.typography.labelMedium
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
@@ -417,9 +417,9 @@ fun SportProNavGraph(
                     isAdmin = isAdmin,
                     unreadAnnouncements = announcementFeed.unread,
                     onOpenRoles = onEditRoles,
-                    onOpenMatches = { navController.navigate(SportProRoute.Live.route) },
-                    onOpenTeams = { navController.navigate(SportProRoute.Teams.route) },
-                    onOpenCommunity = { navController.navigate(SportProRoute.Community.route) },
+                    onOpenMatches = { openMainTab(SportProRoute.Live) },
+                    onOpenTeams = { openMainTab(SportProRoute.Teams) },
+                    onOpenCommunity = { openMainTab(SportProRoute.Community) },
                     onOpenAnnouncements = {
                         navController.navigate(SportProRoute.More.route)
                         navController.navigate(SportProRoute.Announcements.route)
