@@ -268,28 +268,24 @@ private fun TrainingHub(
             ModuleCard(
                 title = "Sesiones de entrenamiento",
                 description = "Planifica sesiones y registra la asistencia de cada jugador.",
-                story = "US-06 · US-08",
                 icon = Icons.Default.Event,
                 onClick = { onNavigate(TrainingRoutes.SESSIONS) }
             )
             ModuleCard(
                 title = "Biblioteca de ejercicios",
                 description = "Biblioteca compartida: crea los tuyos y reutiliza los de todas.",
-                story = "US-07",
                 icon = Icons.Default.FitnessCenter,
                 onClick = { onNavigate(TrainingRoutes.EXERCISES) }
             )
             ModuleCard(
                 title = "Perfiles de jugadores",
                 description = "Datos deportivos, físicos y de contacto de tus jugadores.",
-                story = "US-04",
                 icon = Icons.Default.Groups,
                 onClick = { onNavigate(TrainingRoutes.PLAYERS) }
             )
             ModuleCard(
                 title = "Mensualidades",
                 description = "Registro simulado del estado de pago por periodo.",
-                story = "US-05",
                 icon = Icons.Default.Payments,
                 onClick = { onNavigate(TrainingRoutes.FEES) }
             )
@@ -300,28 +296,24 @@ private fun TrainingHub(
             ModuleCard(
                 title = "Mi perfil deportivo",
                 description = "Posición, datos físicos, foto y contacto de emergencia.",
-                story = "US-04",
                 icon = Icons.Default.Person,
                 onClick = { onNavigate(ownPlayerRoutes.profile) }
             )
             ModuleCard(
                 title = "Mis entrenamientos",
                 description = "Sesiones planificadas para tu equipo y categoría.",
-                story = "US-06",
                 icon = Icons.Default.Event,
                 onClick = { onNavigate(TrainingRoutes.SESSIONS) }
             )
             ModuleCard(
                 title = "Mi asistencia",
                 description = "Tu historial de participación en entrenamientos.",
-                story = "US-08",
                 icon = Icons.Default.Checklist,
                 onClick = { onNavigate(ownPlayerRoutes.attendance) }
             )
             ModuleCard(
                 title = "Mis mensualidades",
                 description = "Estado de tus mensualidades por periodo.",
-                story = "US-05",
                 icon = Icons.Default.Payments,
                 onClick = { onNavigate(ownPlayerRoutes.fees) }
             )
@@ -332,7 +324,6 @@ private fun TrainingHub(
             ModuleCard(
                 title = "Jugadores a mi cargo",
                 description = "Perfil, entrenamientos, asistencia y mensualidades de tus hijos o tutelados.",
-                story = "US-04 · US-05 · US-06 · US-08",
                 icon = Icons.Default.FamilyRestroom,
                 onClick = { onNavigate(TrainingRoutes.PLAYERS) }
             )
@@ -344,7 +335,6 @@ private fun TrainingHub(
             ModuleCard(
                 title = "Biblioteca de ejercicios",
                 description = "Ejercicios que usan las entrenadoras al planificar, en solo lectura.",
-                story = "US-07",
                 icon = Icons.Default.FitnessCenter,
                 onClick = { onNavigate(TrainingRoutes.EXERCISES) }
             )
@@ -355,21 +345,18 @@ private fun TrainingHub(
             ModuleCard(
                 title = "Mensualidades",
                 description = "Consulta de solo lectura por periodo y equipo.",
-                story = "US-05",
                 icon = Icons.Default.AdminPanelSettings,
                 onClick = { onNavigate(TrainingRoutes.ADMIN_FEES) }
             )
             ModuleCard(
                 title = "Sesiones de entrenamiento",
                 description = "Planificación de todos los equipos, en solo lectura.",
-                story = "US-06",
                 icon = Icons.Default.Event,
                 onClick = { onNavigate(TrainingRoutes.ADMIN_SESSIONS) }
             )
             ModuleCard(
                 title = "Catálogo global",
                 description = "Tipos de evento de partido disponibles para todos los equipos.",
-                story = "US-12",
                 icon = Icons.Default.Checklist,
                 onClick = { onNavigate(TrainingRoutes.ADMIN_EVENT_CATALOG) }
             )
