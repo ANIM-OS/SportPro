@@ -41,12 +41,15 @@ data class TryoutsUiState(
     val isPublishing: Boolean = false,
     val publishError: String? = null,
     val cancellingId: String? = null,
-    val actionError: String? = null
+    val actionError: String? = null,
+    /** US-21: confirmación del reporte de un aviso. */
+    val actionNotice: String? = null
 )
 
 class TryoutsViewModel : ViewModel() {
 
     private val repository = TryoutRepository()
+    private val moderation = dev.dreamteam.sportpro.data.repository.ModerationRepository()
     private val _uiState = MutableStateFlow(TryoutsUiState(currentUserId = repository.currentUserId))
     val uiState: StateFlow<TryoutsUiState> = _uiState.asStateFlow()
     private val registrations = mutableListOf<ListenerRegistration>()
@@ -116,7 +119,16 @@ class TryoutsViewModel : ViewModel() {
     }
 
     fun clearActionError() {
-        _uiState.update { it.copy(actionError = null) }
+        _uiState.update { it.copy(actionError = null, actionNotice = null) }
+    }
+
+    /** US-21: reportar un aviso ajeno y vigente con motivo (una vez por usuario). */
+    fun report(notice: TryoutNotice, reason: String) {
+        _uiState.update { it.copy(actionError = null, actionNotice = null) }
+        moderation.reportTryout(notice.id, reason,
+            onSaved = { _uiState.update { it.copy(actionNotice = "Reporte guardado · Pendiente de sincronizar") } },
+            onSynced = { _uiState.update { it.copy(actionNotice = "Reporte enviado") } },
+            onError = { message -> _uiState.update { it.copy(actionError = message, actionNotice = null) } })
     }
 
     override fun onCleared() {

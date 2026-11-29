@@ -1,6 +1,7 @@
-// US-21 con el SDK CLIENTE: reportes de publicaciones y comentarios, lectura solo para moderación (también por
-// collectionGroup), "Marcar como revisado", ocultar/restaurar con moderatedBy/moderatedAt, sección "Ocultos",
-// cancelación de avisos (US-20) y escritura sin conexión. Replica ModerationRepository.
+// US-21 con el SDK CLIENTE: reportes de publicaciones, comentarios y avisos de prueba, lectura solo para
+// moderación (también por collectionGroup), "Marcar como revisado", ocultar/restaurar con moderatedBy/moderatedAt
+// (también avisos: ACTIVE <-> HIDDEN), sección "Ocultos", registro inmutable moderationActions, bloqueo de usuarios
+// por el admin (blockedUsers), cancelación de avisos (US-20) y escritura sin conexión. Replica ModerationRepository.
 //
 // - Solo emulador: auth 127.0.0.1:9099 y firestore 127.0.0.1:8080, proyecto demo-sportpro.
 // - Usa el SDK web `firebase` instalado en tests/rules/node_modules (se carga con createRequire).
@@ -11,7 +12,7 @@ const require = createRequire(new URL('../rules/package.json', import.meta.url))
 const { initializeApp } = require('firebase/app');
 const { getAuth, connectAuthEmulator, signInWithEmailAndPassword } = require('firebase/auth');
 const { getFirestore, connectFirestoreEmulator, doc, collection, collectionGroup, query, where, setDoc, addDoc, getDoc,
-  getDocs, updateDoc, serverTimestamp, disableNetwork, enableNetwork, onSnapshot, Timestamp } = require('firebase/firestore');
+  getDocs, updateDoc, deleteDoc, writeBatch, serverTimestamp, disableNetwork, enableNetwork, onSnapshot, Timestamp } = require('firebase/firestore');
 
 const project = 'demo-sportpro';
 const root = `http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents`;
@@ -47,7 +48,9 @@ const guardian = await user('tutora', ['PADRE / TUTOR'], { first: 'Tita' });
 const outsider = await user('ajena', ['JUGADOR'], { first: 'Ajena' });
 const moderator = await user('moderadora', ['JUGADOR'], { first: 'Mod' });
 const admin = await user('admin', [], { first: 'Admin' });
+const coach2 = await user('entrenadora-dos', ['ENTRENADOR'], { first: 'Dora' });
 await seed(`coachApprovals/${coach.uid}`, { approved: true });
+await seed(`coachApprovals/${coach2.uid}`, { approved: true });
 await seed(`moderators/${moderator.uid}`, { since: new Date() });
 await seed(`admins/${admin.uid}`, { since: new Date() });
 const academy = `ac-${run}`, team = `eq-${run}`, otherTeam = `otro-${run}`;
@@ -74,6 +77,7 @@ const expectOk = async (label, p) => { const c = await code(p); out(label, c ===
 const expectDenied = async (label, p) => { const c = await code(p); out(label, c === 'permission-denied', c); };
 const size = (q) => getDocs(q).then((s) => `${s.size} docs`, (e) => e.code);
 const checkQ = async (label, q, want) => { const r = await size(q); out(`${label} → ${want}`, r === want, r); };
+const ofRun = (d) => String(d.get('postId') ?? d.get('noticeId') ?? '').endsWith(run);
 const has = (q, id) => getDocs(q).then((s) => s.docs.some((d) => d.id === id), (e) => e.code);
 
 // ---------- Réplica de ModerationRepository ----------
@@ -140,9 +144,9 @@ await checkQ('autora: reportes de su publicación', collection(p2.db, 'community
 await checkQ('tutora: collectionGroup de reportes', collectionGroup(guardian.db, 'reports'), 'permission-denied');
 // Este run: publicaciones (Paula ×2, sin nombre, entrenadora) + comentarios (Paula ×2) = 6.
 const modCount = await size(pendingQ(moderator));
-const mine = await getDocs(pendingQ(moderator)).then((s) => s.docs.filter((d) => d.get('postId').endsWith(run)).length, (e) => e.code);
+const mine = await getDocs(pendingQ(moderator)).then((s) => s.docs.filter((d) => ofRun(d)).length, (e) => e.code);
 out('moderadora: collectionGroup de pendientes (este run: 6)', mine === 6, `${mine} de ${modCount}`);
-const adminMine = await getDocs(pendingQ(admin)).then((s) => s.docs.filter((d) => d.get('postId').endsWith(run)).length, (e) => e.code);
+const adminMine = await getDocs(pendingQ(admin)).then((s) => s.docs.filter((d) => ofRun(d)).length, (e) => e.code);
 out('admin: collectionGroup de pendientes (este run: 6)', adminMine === 6, String(adminMine));
 await expectOk('moderadora lee un reporte por ID', getDoc(reportRef(moderator, todos, null, p1.uid)));
 
@@ -158,7 +162,7 @@ await expectDenied('cambiar también el motivo', review(moderator, postReport, {
 await expectOk('moderadora marca como revisado (PENDING → REVIEWED)', review(moderator, postReport));
 await expectDenied('no se vuelve a revisar ni a PENDING', updateDoc(doc(moderator.db, postReport), { status: 'PENDING' }));
 await expectOk('admin marca como revisado un reporte de comentario', review(admin, commentReport));
-const left = await getDocs(pendingQ(moderator)).then((s) => s.docs.filter((d) => d.get('postId').endsWith(run)).length, (e) => e.code);
+const left = await getDocs(pendingQ(moderator)).then((s) => s.docs.filter((d) => ofRun(d)).length, (e) => e.code);
 out('ya no aparecen en pendientes (6 → 4)', left === 4, String(left));
 const reviewed = await getDoc(doc(moderator.db, postReport));
 out('guarda reviewedBy = uid y reviewedAt', reviewed.get('reviewedBy') === moderator.uid && reviewed.get('reviewedAt') != null);
@@ -226,6 +230,144 @@ await enableNetwork(moderator.db);
 await expectOk('al reconectar el servidor lo confirma', write);
 unsub();
 await expectDenied('ya sincronizado: un tercero no la lee', getDoc(target(p1, equipo)));
+
+// ---------- 8. Reportar avisos de prueba ----------
+console.log('\n--- 8. Reportar avisos de prueba ---');
+const notice2 = `aviso2-${run}`;
+await seed(`tryoutNotices/${notice2}`, { authorId: coach.uid, authorName: 'Carla Ruiz', title: 'Prueba 2', description: 'Sub-15', status: 'ACTIVE', createdAt: new Date() });
+const tryoutReportRef = (u, n, id = u.uid) => doc(u.db, 'tryoutNotices', n, 'reports', id);
+const tryoutReport = (u, n = notice2, extra = {}, id = u.uid) => setDoc(tryoutReportRef(u, n, id), { targetType: 'TRYOUT', noticeId: n,
+  reporterId: u.uid, reporterName: u.display, reason: 'Información falsa', status: 'PENDING', createdAt: serverTimestamp(), ...extra });
+await expectOk('jugadora reporta un aviso ajeno con motivo', tryoutReport(p1));
+await expectDenied('un solo reporte por usuario y aviso', tryoutReport(p1, notice2, { reason: 'Spam' }));
+await expectDenied('la autora no reporta su propio aviso', tryoutReport(coach));
+await expectDenied('la tutora no reporta avisos', tryoutReport(guardian));
+await expectDenied('la entrenadora NO aprobada no reporta avisos', tryoutReport(pending));
+await expectDenied('no se reporta un aviso cancelado', tryoutReport(p2, notice));
+await expectDenied('targetType distinto de TRYOUT', tryoutReport(p2, notice2, { targetType: 'POST' }));
+await expectDenied('noticeId de otro aviso', tryoutReport(p2, notice2, { noticeId: notice }));
+await expectDenied('reporterName de otra persona', tryoutReport(p2, notice2, { reporterName: 'Paula Díaz' }));
+await expectDenied('motivo vacío', tryoutReport(p2, notice2, { reason: '' }));
+await expectDenied('nace como REVIEWED', tryoutReport(p2, notice2, { status: 'REVIEWED' }));
+await expectDenied('ID del documento de otra persona', tryoutReport(p2, notice2, {}, p1.uid));
+await expectOk('otra jugadora también lo reporta', tryoutReport(p2));
+await expectDenied('quien reporta no lee su reporte del aviso', getDoc(tryoutReportRef(p1, notice2)));
+await expectOk('moderadora lee el reporte del aviso', getDoc(tryoutReportRef(moderator, notice2, p1.uid)));
+const tryoutPending = await getDocs(pendingQ(moderator)).then((s) => s.docs.filter((d) => d.get('noticeId') === notice2).length, (e) => e.code);
+out('los reportes del aviso salen en el collectionGroup de pendientes (2)', tryoutPending === 2, String(tryoutPending));
+await expectDenied('una jugadora no marca como revisado el reporte del aviso', review(p1, `tryoutNotices/${notice2}/reports/${p2.uid}`));
+await expectOk('moderadora marca como revisado el reporte del aviso', review(moderator, `tryoutNotices/${notice2}/reports/${p2.uid}`));
+
+// ---------- 9. Ocultar y restaurar avisos ----------
+console.log('\n--- 9. Ocultar y restaurar avisos ---');
+const noticeRef = (u, n = notice2) => doc(u.db, 'tryoutNotices', n);
+const hideNotice = (u, status, extra = {}) => updateDoc(noticeRef(u), { status, moderatedBy: u.uid, moderatedAt: serverTimestamp(), ...extra });
+const activeQ = (u) => query(collection(u.db, 'tryoutNotices'), where('status', '==', 'ACTIVE'));
+const hiddenNoticesQ = (u) => query(collection(u.db, 'tryoutNotices'), where('status', '==', 'HIDDEN'));
+await expectDenied('una jugadora no oculta un aviso', hideNotice(p1, 'HIDDEN'));
+await expectDenied('la autora no oculta su aviso', hideNotice(coach, 'HIDDEN'));
+await expectDenied('moderatedAt del celular', hideNotice(moderator, 'HIDDEN', { moderatedAt: Timestamp.now() }));
+await expectDenied('moderatedBy de otra persona', hideNotice(moderator, 'HIDDEN', { moderatedBy: admin.uid }));
+await expectDenied('ocultar y cambiar el título a la vez', hideNotice(moderator, 'HIDDEN', { title: 'otro' }));
+await expectDenied('pasar a un estado inventado', hideNotice(moderator, 'BORRADO'));
+await expectOk('moderadora oculta el aviso (ACTIVE -> HIDDEN, no se borra)', hideNotice(moderator, 'HIDDEN'));
+await expectDenied('un tercero ya no lee el aviso oculto', getDoc(noticeRef(p1)));
+out('no aparece en los vigentes', (await has(activeQ(p1), notice2)) === false);
+await expectOk('la autora lo sigue leyendo', getDoc(noticeRef(coach)));
+out('moderadora lo ve en "Ocultos" (status == HIDDEN)', (await has(hiddenNoticesQ(moderator), notice2)) === true);
+await checkQ('una jugadora no consulta los avisos ocultos', hiddenNoticesQ(p1), 'permission-denied');
+await expectDenied('no se reporta un aviso oculto', tryoutReport(outsider));
+await expectDenied('la autora no cancela un aviso oculto', updateDoc(noticeRef(coach), { status: 'CANCELLED', cancelledAt: serverTimestamp(), cancelledBy: coach.uid }));
+await expectOk('el admin restaura el aviso (HIDDEN -> ACTIVE)', hideNotice(admin, 'ACTIVE'));
+out('vuelve a los vigentes', (await has(activeQ(p1), notice2)) === true);
+await expectDenied('nadie borra un aviso', deleteDoc(noticeRef(admin)));
+
+// ---------- 10. Registro inmutable de acciones ----------
+console.log('\n--- 10. Registro de acciones (moderationActions) ---');
+const A = (u) => collection(u.db, 'moderationActions');
+const action = (u, extra = {}) => ({ action: 'HIDE', targetType: 'POST', targetPath: `communityPosts/${todos}`, targetUserId: p2.uid,
+  reason: 'Contenido inapropiado', reportCount: 2, actorId: u.uid, createdAt: serverTimestamp(), ...extra });
+let logId;
+await expectOk('moderadora registra una acción (quién, cuándo, motivo y acción)', addDoc(A(moderator), action(moderator)).then((r) => { logId = r.id; }));
+await expectOk('admin registra "Marcar como revisado"', addDoc(A(admin), action(admin, { action: 'REVIEW' })));
+await expectOk('moderadora registra un aviso oculto', addDoc(A(moderator), action(moderator, { targetType: 'TRYOUT', targetPath: `tryoutNotices/${notice2}` })));
+await expectDenied('una jugadora no registra acciones', addDoc(A(p1), action(p1)));
+await expectDenied('actorId de otra persona', addDoc(A(moderator), action(moderator, { actorId: admin.uid })));
+await expectDenied('createdAt del celular', addDoc(A(moderator), action(moderator, { createdAt: Timestamp.now() })));
+await expectDenied('sin motivo', addDoc(A(moderator), action(moderator, { reason: '' })));
+await expectDenied('acción inventada', addDoc(A(moderator), action(moderator, { action: 'DELETE' })));
+await expectDenied('campo extra', addDoc(A(moderator), action(moderator, { extra: 1 })));
+await expectDenied('la moderadora no registra un bloqueo (solo admin)', addDoc(A(moderator), action(moderator, { action: 'BLOCK', targetType: 'USER', targetPath: `blockedUsers/${p2.uid}` })));
+await expectDenied('bloqueo sobre una publicación (debe ser USER)', addDoc(A(admin), action(admin, { action: 'BLOCK' })));
+await expectDenied('ocultar con targetType USER', addDoc(A(admin), action(admin, { targetType: 'USER' })));
+await expectDenied('nadie edita una acción (ni la moderadora)', updateDoc(doc(moderator.db, 'moderationActions', logId), { reason: 'otro' }));
+await expectDenied('nadie borra una acción (ni el admin)', deleteDoc(doc(admin.db, 'moderationActions', logId)));
+await expectOk('moderadora lee el registro', getDoc(doc(moderator.db, 'moderationActions', logId)));
+await expectDenied('una jugadora no lee el registro', getDoc(doc(p1.db, 'moderationActions', logId)));
+{
+  // Como la app: ocultar + registro en el mismo batch (atómico).
+  const batch = writeBatch(moderator.db);
+  batch.update(target(moderator, academia), { moderated: true, moderatedBy: moderator.uid, moderatedAt: serverTimestamp() });
+  batch.set(doc(A(moderator)), action(moderator, { targetPath: `communityPosts/${academia}`, targetUserId: coach.uid }));
+  await expectOk('ocultar y registrar en un solo batch', batch.commit());
+  const restore = writeBatch(moderator.db);
+  restore.update(target(moderator, academia), { moderated: false, moderatedBy: moderator.uid, moderatedAt: serverTimestamp() });
+  restore.set(doc(A(moderator)), action(moderator, { action: 'RESTORE', targetPath: `communityPosts/${academia}`, targetUserId: coach.uid }));
+  await expectOk('restaurar y registrar en un solo batch', restore.commit());
+}
+
+// ---------- 11. Bloquear y desbloquear (solo admin) ----------
+console.log('\n--- 11. Bloquear y desbloquear ---');
+const blockRef = (u, uid) => doc(u.db, 'blockedUsers', uid);
+const blockData = (u, uid, extra = {}) => ({ userId: uid, userName: 'Bea', reason: 'Reportes reiterados', blockedBy: u.uid, blockedAt: serverTimestamp(), ...extra });
+const block = (u, uid) => {
+  const b = writeBatch(u.db);
+  b.set(blockRef(u, uid), blockData(u, uid));
+  b.set(doc(A(u)), action(u, { action: 'BLOCK', targetType: 'USER', targetPath: `blockedUsers/${uid}`, targetUserId: uid, reason: 'Reportes reiterados' }));
+  return b.commit();
+};
+await expectDenied('la moderadora no bloquea', setDoc(blockRef(moderator, p2.uid), blockData(moderator, p2.uid)));
+await expectDenied('una jugadora no bloquea', setDoc(blockRef(p1, p2.uid), blockData(p1, p2.uid)));
+await expectDenied('el admin no se bloquea a sí mismo', setDoc(blockRef(admin, admin.uid), blockData(admin, admin.uid)));
+await expectDenied('blockedAt del celular', setDoc(blockRef(admin, p2.uid), blockData(admin, p2.uid, { blockedAt: Timestamp.now() })));
+await expectDenied('blockedBy de otra persona', setDoc(blockRef(admin, p2.uid), blockData(admin, p2.uid, { blockedBy: moderator.uid })));
+await expectDenied('sin motivo', setDoc(blockRef(admin, p2.uid), blockData(admin, p2.uid, { reason: '' })));
+await expectDenied('userId distinto del ID del documento', setDoc(blockRef(admin, p2.uid), blockData(admin, p2.uid, { userId: p1.uid })));
+await expectOk('el admin bloquea a Bea (bloqueo + registro en un batch)', block(admin, p2.uid));
+await expectOk('el admin bloquea a una entrenadora aprobada', block(admin, coach2.uid));
+await expectOk('Bea lee su propio bloqueo (aviso en la app)', getDoc(blockRef(p2, p2.uid)));
+await expectDenied('otra jugadora no lee el bloqueo de Bea', getDoc(blockRef(p1, p2.uid)));
+await expectOk('la moderadora lista los bloqueados', getDocs(collection(moderator.db, 'blockedUsers')));
+await checkQ('una jugadora no lista los bloqueados', collection(p1.db, 'blockedUsers'), 'permission-denied');
+await expectDenied('nadie edita un bloqueo (ni el admin)', updateDoc(blockRef(admin, p2.uid), { reason: 'otro' }));
+// Lo que una cuenta bloqueada ya no puede hacer (reglas, no solo la app).
+const newPost = (u, extra = {}) => addDoc(collection(u.db, 'communityPosts'), { authorId: u.uid, authorName: u.display, authorRole: 'JUGADOR',
+  content: 'Hola', visibility: 'TODOS', createdAt: serverTimestamp(), active: true, moderated: false, ...extra });
+const like = (u, post) => setDoc(doc(u.db, 'communityPosts', post, 'likes', u.uid), { userId: u.uid, createdAt: serverTimestamp() });
+const newNotice = (u) => addDoc(collection(u.db, 'tryoutNotices'), { authorId: u.uid, authorName: u.display, title: 'Prueba', description: 'Abierta',
+  status: 'ACTIVE', createdAt: serverTimestamp() });
+const notice3 = `aviso3-${run}`;
+await seed(`tryoutNotices/${notice3}`, { authorId: coach.uid, authorName: 'Carla Ruiz', title: 'Prueba 3', description: 'Sub-17', status: 'ACTIVE', createdAt: new Date() });
+await expectDenied('bloqueada: no publica', newPost(p2));
+await expectDenied('bloqueada: no comenta', comment(p2, todos));
+await expectDenied('bloqueada: no da "Me gusta"', like(p2, todos));
+await expectDenied('bloqueada: no reporta una publicación', report(p2, academia));
+await expectDenied('bloqueada: no reporta un comentario', report(p2, todos, c1));
+await expectDenied('bloqueada: no reporta un aviso', tryoutReport(p2, notice3));
+await expectDenied('entrenadora aprobada bloqueada: no publica avisos', newNotice(coach2));
+await expectOk('bloqueada: sigue leyendo publicaciones', getDoc(target(p2, todos)));
+await expectOk('una jugadora no bloqueada sí da "Me gusta"', like(p1, todos));
+await expectOk('una entrenadora no bloqueada sí publica avisos', newNotice(coach));
+await expectDenied('la moderadora no desbloquea', deleteDoc(blockRef(moderator, p2.uid)));
+{
+  const b = writeBatch(admin.db);
+  b.delete(blockRef(admin, p2.uid));
+  b.set(doc(A(admin)), action(admin, { action: 'UNBLOCK', targetType: 'USER', targetPath: `blockedUsers/${p2.uid}`, targetUserId: p2.uid, reason: 'Revisado con el club' }));
+  await expectOk('el admin desbloquea a Bea (borrado + registro en un batch)', b.commit());
+}
+await expectOk('desbloqueada: vuelve a comentar', comment(p2, todos));
+await expectOk('desbloqueada: vuelve a reportar un aviso', tryoutReport(p2, notice3));
+await expectOk('desbloqueada: vuelve a publicar', newPost(p2));
 
 console.log(failures === 0 ? `\nUS-21 moderation client flow verified in demo-sportpro only: ${count} de ${count} OK.` : `\n${failures} de ${count} comprobaciones fallidas.`);
 process.exit(failures === 0 ? 0 : 1);

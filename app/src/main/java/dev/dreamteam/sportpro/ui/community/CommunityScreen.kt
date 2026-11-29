@@ -67,6 +67,10 @@ fun CommunityScreen(
     val listState = rememberLazyListState()
     val viewerId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     var reportPostId by remember { mutableStateOf<String?>(null) }
+    // US-21: publicación que se va a ocultar o restaurar (se pide el motivo).
+    var moderatePost by remember { mutableStateOf<CommunityPost?>(null) }
+    // US-21: "Bloquear al autor" (solo admin) también desde el feed.
+    val adminBlock = rememberAdminBlockState()
 
     // Tras publicar, la lista conserva la publicación que se estaba viendo y la
     // nueva queda arriba, fuera de pantalla; se sube solo después de publicar.
@@ -199,16 +203,28 @@ fun CommunityScreen(
                                 post = post,
                                 canModerate = uiState.canModerate,
                                 isModerating = uiState.moderatingPostId == post.id,
-                                onModerate = { viewModel.setPostHidden(post.id, !post.moderated) },
+                                onModerate = { moderatePost = post },
                                 canReport = ModerationRules.canReportPost(post, viewerId, canReport),
                                 onReport = { reportPostId = post.id },
-                                onOpenComments = { onOpenComments(post.id) }
+                                onOpenComments = { onOpenComments(post.id) },
+                                blockAction = {
+                                    BlockAuthorButton(adminBlock, post.authorId, post.authorName,
+                                        onResult = { n, e -> viewModel.showModerationResult(n, e) })
+                                }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    moderatePost?.let { post ->
+        val hide = !post.moderated
+        ModerationReasonDialog(title = if (hide) "Ocultar publicación" else "Restaurar publicación",
+            confirmLabel = if (hide) "OCULTAR" else "RESTAURAR",
+            onConfirm = { reason -> viewModel.setPostHidden(post, hide, reason); moderatePost = null },
+            onDismiss = { moderatePost = null })
     }
 
     reportPostId?.let { id ->
@@ -227,7 +243,8 @@ private fun CommunityPostCard(
     onModerate: () -> Unit,
     canReport: Boolean,
     onReport: () -> Unit,
-    onOpenComments: () -> Unit
+    onOpenComments: () -> Unit,
+    blockAction: @Composable () -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -335,6 +352,7 @@ private fun CommunityPostCard(
                     Text(if (post.moderated) "Restaurar publicación" else "Ocultar publicación")
                 }
             }
+            if (!post.pending) blockAction()
         }
     }
 }

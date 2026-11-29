@@ -511,7 +511,11 @@ fun SportProNavGraph(
             composable(SportProRoute.Community.route) {
                 // Los avisos de pruebas abiertas son distintos de las convocatorias de un partido.
                 var communityTab by rememberSaveable { mutableIntStateOf(0) }
+                // US-21: una cuenta bloqueada por el admin no publica, comenta, reacciona ni reporta (también en reglas).
+                val blocked = dev.dreamteam.sportpro.ui.community.rememberAccountBlocked()
                 Column(modifier = Modifier.fillMaxSize()) {
+                    if (blocked) dev.dreamteam.sportpro.ui.community.BlockedAccountNotice(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     PrimaryTabRow(
                         selectedTabIndex = communityTab,
                         containerColor = MaterialTheme.colorScheme.background
@@ -522,7 +526,7 @@ fun SportProNavGraph(
                     Box(modifier = Modifier.weight(1f)) {
                         if (communityTab == 0) {
                             CommunityScreen(
-                                canCreatePost = RoleAccess.can(roles, RoleCapability.CREATE_POST, isCoachApproved),
+                                canCreatePost = RoleAccess.can(roles, RoleCapability.CREATE_POST, isCoachApproved) && !blocked,
                                 onCreatePostClick = {
                                     navController.navigate(
                                         SportProRoute.CreatePost.route
@@ -531,13 +535,14 @@ fun SportProNavGraph(
                                 onOpenComments = { postId ->
                                     navController.navigate(SportProRoute.PostComments.create(postId))
                                 },
-                                canReport = RoleAccess.can(roles, RoleCapability.COMMENT_POST, isCoachApproved),
+                                canReport = RoleAccess.can(roles, RoleCapability.COMMENT_POST, isCoachApproved) && !blocked,
                                 onOpenModeration = { navController.navigate(SportProRoute.Moderation.route) }
                             )
                         } else {
                             TryoutsScreen(
-                                canPublish = RoleAccess.can(roles, RoleCapability.PUBLISH_TRYOUT, isCoachApproved),
-                                onCreateClick = { navController.navigate(SportProRoute.CreateTryout.route) }
+                                canPublish = RoleAccess.can(roles, RoleCapability.PUBLISH_TRYOUT, isCoachApproved) && !blocked,
+                                onCreateClick = { navController.navigate(SportProRoute.CreateTryout.route) },
+                                canReport = RoleAccess.can(roles, RoleCapability.COMMENT_POST, isCoachApproved) && !blocked
                             )
                         }
                     }
@@ -646,10 +651,12 @@ fun SportProNavGraph(
                     navArgument(SportProRoute.PostComments.ARG_POST_ID) { type = NavType.StringType }
                 )
             ) { entry ->
+                val blocked = dev.dreamteam.sportpro.ui.community.rememberAccountBlocked()
                 PostCommentsScreen(
                     postId = entry.arguments?.getString(SportProRoute.PostComments.ARG_POST_ID).orEmpty(),
-                    canComment = RoleAccess.can(roles, RoleCapability.COMMENT_POST, isCoachApproved),
-                    onBack = { navController.popBackStack() }
+                    canComment = RoleAccess.can(roles, RoleCapability.COMMENT_POST, isCoachApproved) && !blocked,
+                    onBack = { navController.popBackStack() },
+                    blocked = blocked
                 )
             }
 
