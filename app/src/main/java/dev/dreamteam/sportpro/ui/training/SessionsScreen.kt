@@ -1,5 +1,7 @@
 package dev.dreamteam.sportpro.ui.training
 
+import dev.dreamteam.sportpro.ui.components.AppButtonShape
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -41,6 +43,7 @@ fun SessionsScreen(
                     onClick = onCreateSession,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = Color.White,
+                    shape = AppButtonShape,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
                     text = { Text("Nueva sesión", fontWeight = FontWeight.Bold) }
                 )

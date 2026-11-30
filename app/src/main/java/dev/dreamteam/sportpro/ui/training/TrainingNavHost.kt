@@ -75,8 +75,15 @@ private object TrainingRoutes {
  * los módulos de entrenador exigen la aprobación del rol, igual que las reglas de Firestore.
  */
 @Composable
-fun TrainingNavHost(roles: Set<AppRole>, isCoachApproved: Boolean) {
+fun TrainingNavHost(roles: Set<AppRole>, isCoachApproved: Boolean, openCreateSession: Boolean = false,
+    accountDisplayName: String? = null) {
     val navController = rememberNavController()
+    LaunchedEffect(openCreateSession) {
+        if (openCreateSession) {
+            navController.navigate(TrainingRoutes.SESSIONS)
+            navController.navigate(TrainingRoutes.sessionForm())
+        }
+    }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val isCoach = AppRole.COACH in roles && isCoachApproved
     val coachPending = AppRole.COACH in roles && !isCoachApproved
@@ -99,7 +106,7 @@ fun TrainingNavHost(roles: Set<AppRole>, isCoachApproved: Boolean) {
                 isAdmin = isAdmin,
                 onNavigate = { route -> navController.navigate(route) },
                 ownPlayerRoutes = OwnPlayerRoutes(
-                    profile = TrainingRoutes.playerProfile(uid),
+                    profile = TrainingRoutes.playerProfile(uid, accountDisplayName.orEmpty()),
                     attendance = TrainingRoutes.attendance(uid),
                     fees = TrainingRoutes.playerFees(uid)
                 )

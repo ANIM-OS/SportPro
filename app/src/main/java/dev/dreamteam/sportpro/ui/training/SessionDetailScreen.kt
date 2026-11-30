@@ -1,5 +1,6 @@
 package dev.dreamteam.sportpro.ui.training
 
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items

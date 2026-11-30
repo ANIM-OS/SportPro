@@ -1,20 +1,23 @@
 package dev.dreamteam.sportpro.ui.matches
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseAuth
 import dev.dreamteam.sportpro.data.model.EventType
@@ -175,65 +178,73 @@ fun MatchDetailScreen(entry: MatchEntry, onBack: () -> Unit) {
 
     val headerNow = rememberMinuteClock()
     val headerStatus = if (cancelled) MatchStatus.CANCELLED else match.status(headerNow)
+    val statusColor = when (headerStatus) {
+        MatchStatus.CANCELLED -> MaterialTheme.colorScheme.error
+        MatchStatus.FINISHED -> MaterialTheme.colorScheme.onSurfaceVariant
+        MatchStatus.NOT_STARTED, MatchStatus.LIVE -> MaterialTheme.colorScheme.primary
+    }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = leave, contentPadding = PaddingValues(0.dp)) { Text("← Partidos") }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(match.category.uppercase(), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary)
+                IconButton(onClick = leave, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver a Partidos")
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("${teamName.ifBlank { "Partido" }} vs ${match.opponent}",
-                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    Text(dateLabel(match.kickoff.toDate().time), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
-                        Text(headerStatus.label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    }
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${match.category} · ${dateLabel(match.kickoff.toDate().time)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.12f)) {
+                    Text(headerStatus.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall, color = statusColor)
                 }
             }
-            if (tabItems.size > 1) {
-                tabItems.chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { option ->
-                            val selected = if (option == null) summaryOpen else !summaryOpen && tab == option
-                            Surface(
-                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).selectable(
-                                    selected = selected, role = Role.Tab,
-                                    onClick = {
-                                        val leavingDirtyCallup = !summaryOpen && tab == MatchTab.CALLUP && callupDirty
-                                        when {
-                                            option == null -> if (leavingDirtyCallup) pendingSummary = true else summaryOpen = true
-                                            leavingDirtyCallup && option != MatchTab.CALLUP -> pendingTab = option
-                                            else -> { tab = option; summaryOpen = false }
-                                        }
-                                    }
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                                    contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    Text(when (option) {
-                                        null -> "Resumen IA"
-                                        MatchTab.INFO -> if (entry.viewer is MatchViewer.Owner) "Acciones" else "Resumen"
-                                        MatchTab.LIVE -> "En vivo"
-                                        else -> option.label
-                                    }, style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurface)
-                                }
+        }
+        if (tabItems.size > 1) {
+            val selectedIndex = tabItems.indexOf(if (summaryOpen) null else tab)
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selectedIndex,
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                tabItems.forEach { option ->
+                    val selected = if (option == null) summaryOpen else !summaryOpen && tab == option
+                    Tab(
+                        selected = selected,
+                        onClick = {
+                            val leavingDirtyCallup = !summaryOpen && tab == MatchTab.CALLUP && callupDirty
+                            when {
+                                option == null -> if (leavingDirtyCallup) pendingSummary = true else summaryOpen = true
+                                leavingDirtyCallup && option != MatchTab.CALLUP -> pendingTab = option
+                                else -> { tab = option; summaryOpen = false }
                             }
-                        }
-                    }
+                        },
+                        text = {
+                            Text(when (option) {
+                                null -> "Resumen IA"
+                                MatchTab.INFO -> if (entry.viewer is MatchViewer.Owner) "Acciones" else "Resumen"
+                                MatchTab.LIVE -> "En vivo"
+                                else -> option.label
+                            }, maxLines = 1)
+                        },
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

@@ -41,6 +41,7 @@ data class TeamsUiState(
     val verificationMessage: String? = null,
     val isLoading: Boolean = true,
     val isCreating: Boolean = false,
+    val pendingCreationIds: Set<String> = emptySet(),
     val isInviting: Boolean = false,
     val processingInviteId: String? = null,
     val teamsError: String? = null,
@@ -75,6 +76,7 @@ private const val JOIN_CODE_TTL_MS = 55 * 60 * 1000L
 private const val ACADEMY_CATEGORIES_MESSAGE = "Las categorías del equipo deben estar incluidas en la academia"
 private const val JOIN_SENT_MESSAGE = "Solicitud enviada. El entrenador debe aprobar tu ingreso."
 private const val JOIN_ALREADY_PENDING_MESSAGE = "Tu solicitud ya está pendiente de aprobación"
+private const val JOIN_SUCCESS_MESSAGE = "Ya formas parte del equipo. Completa tu perfil deportivo en Más → Entrenamientos."
 private val JOIN_PENDING_MESSAGES = setOf(JOIN_SENT_MESSAGE, JOIN_ALREADY_PENDING_MESSAGE)
 
 data class TeamDetails(
@@ -188,7 +190,8 @@ class TeamsViewModel : ViewModel() {
                     if (awaiting != null && !TeamAccess.isJoinRequestPending(awaiting, requests)) {
                         // Aprobada, rechazada o cancelada: el aviso de "esperando aprobación" ya no aplica.
                         state.copy(myJoinRequests = requests, awaitingJoinRequestId = null,
-                            managementMessage = state.managementMessage.takeUnless { it in JOIN_PENDING_MESSAGES })
+                            managementMessage = if (requests.any { it.id == awaiting && it.status == "APPROVED" })
+                                JOIN_SUCCESS_MESSAGE else state.managementMessage.takeUnless { it in JOIN_PENDING_MESSAGES })
                     } else state.copy(myJoinRequests = requests)
                 }
             }
@@ -457,7 +460,7 @@ class TeamsViewModel : ViewModel() {
     }
 
     fun loadOrCreateJoinCode(team: Team) {
-        if (!owns(team)) return
+        if (!owns(team) || team.type != "EQUIPO") return
         _uiState.update { it.copy(managementBusy = true, joinCodeError = null) }
         firestore.collection("teamJoinCodes")
             .whereEqualTo("teamId", team.id)
@@ -482,7 +485,7 @@ class TeamsViewModel : ViewModel() {
     }
 
     fun createJoinCode(team: Team) {
-        if (!owns(team)) return
+        if (!owns(team) || team.type != "EQUIPO") return
         _uiState.update { it.copy(managementBusy = true, joinCodeError = null) }
         val codeRef = firestore.collection("teamJoinCodes").document()
         val expiresAt = Timestamp(Date(System.currentTimeMillis() + JOIN_CODE_TTL_MS))
@@ -766,12 +769,15 @@ class TeamsViewModel : ViewModel() {
             return
         }
         val teamRef = firestore.collection("teams").document()
-        // set() solo termina cuando el servidor confirma; con mala conexión o una foto pesada
-        // eso tarda y la pantalla se quedaba cargando. La escritura ya se aplica en local y la
-        // lista de equipos la muestra, así que se vuelve enseguida. Si el servidor la rechaza,
-        // Firestore la deshace y el error se muestra en Equipos.
-        teamRef.set(teamData).addOnFailureListener(::reportCreateError)
-        _uiState.update { it.copy(isCreating = false) }
+        // Firestore muestra el equipo localmente enseguida. Conservamos ese flujo y mostramos
+        // que la creación sigue pendiente hasta que el servidor la confirme o la rechace.
+        _uiState.update { it.copy(isCreating = false, pendingCreationIds = it.pendingCreationIds + teamRef.id) }
+        teamRef.set(teamData)
+            .addOnSuccessListener { _uiState.update { it.copy(pendingCreationIds = it.pendingCreationIds - teamRef.id) } }
+            .addOnFailureListener { error ->
+                _uiState.update { it.copy(pendingCreationIds = it.pendingCreationIds - teamRef.id) }
+                reportCreateError(error, type)
+            }
         onSuccess(teamRef.id)
     }
 
@@ -809,17 +815,22 @@ class TeamsViewModel : ViewModel() {
         }
     }
 
-    private fun reportCreateError(error: Exception) {
+    private fun reportCreateError(error: Exception, type: String) {
         val message = if ((error as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
-            "Firestore rechazó los datos del equipo. Comprueba las reglas publicadas."
-        else error.localizedMessage ?: "No se pudo crear el equipo"
+            "Firestore rechazó los datos. Comprueba las reglas publicadas."
+        else error.localizedMessage ?: "Error al guardar"
         // El formulario ya se cerró: el aviso va a la pantalla Equipos.
-        _uiState.update { it.copy(isCreating = false, teamActionError = "No se pudo crear el equipo: $message") }
+        _uiState.update { it.copy(isCreating = false,
+            teamActionError = "No se pudo crear ${if (type == "ACADEMIA") "la academia" else "el equipo"}: $message") }
     }
 
     fun invitePlayer(team: Team, email: String, category: String, onSuccess: () -> Unit) {
         val user = auth.currentUser
         val invitedEmail = email.trim()
+        if (team.type != "EQUIPO") {
+            _uiState.update { it.copy(inviteActionError = "Solo se puede invitar jugadores a un equipo") }
+            return
+        }
         if (user == null || !TeamAccess.canManage(team, user.uid)) {
             _uiState.update { it.copy(inviteActionError = "Solo el entrenador creador puede invitar jugadores") }
             return
@@ -849,8 +860,16 @@ class TeamsViewModel : ViewModel() {
         }
     }
 
-    fun acceptInvite(invite: TeamInvite) {
+    fun acceptInvite(invite: TeamInvite, hasPlayerRole: Boolean, playerName: String) {
         val user = auth.currentUser ?: return
+        if (!hasPlayerRole) {
+            _uiState.update { it.copy(inviteActionError = "Para unirte a un equipo necesitas el rol Jugador") }
+            return
+        }
+        if (playerName.isBlank() || playerName.trim().length > 80) {
+            _uiState.update { it.copy(inviteActionError = "Completa tu nombre en Mi perfil antes de aceptar") }
+            return
+        }
         if (!user.isEmailVerified || invite.invitedEmail != user.email || _uiState.value.processingInviteId != null) return
         _uiState.update { it.copy(processingInviteId = invite.id, inviteActionError = null) }
         val memberRef = firestore.collection("teamMemberships").document("${invite.teamId}_${user.uid}")
@@ -860,7 +879,7 @@ class TeamsViewModel : ViewModel() {
             "teamId" to invite.teamId,
             "userId" to user.uid,
             "inviteId" to invite.id,
-            "playerName" to ((user.displayName?.takeIf(String::isNotBlank) ?: "Jugador ${user.uid.take(6)}").take(80)),
+            "playerName" to playerName.trim(),
             "acceptedAt" to FieldValue.serverTimestamp()
         )
         // US-03: la categoría la decide la entrenadora al invitar; las reglas exigen que coincida.
@@ -868,7 +887,7 @@ class TeamsViewModel : ViewModel() {
         batch.set(memberRef, membership)
         batch.update(inviteRef, "status", "ACCEPTED")
         batch.commit().addOnSuccessListener {
-            _uiState.update { it.copy(processingInviteId = null) }
+            _uiState.update { it.copy(processingInviteId = null, managementMessage = JOIN_SUCCESS_MESSAGE) }
             loadTeams()
         }.addOnFailureListener { error ->
             _uiState.update { it.copy(processingInviteId = null, inviteActionError = error.localizedMessage ?: "No se pudo aceptar la invitación") }

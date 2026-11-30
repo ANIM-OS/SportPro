@@ -946,6 +946,7 @@ service cloud.firestore {
         // US-03 criterio 2: la invitación fija una categoría válida del equipo.
         && request.resource.data.category is string
         && request.resource.data.category in get(/databases/$(database)/documents/teams/$(request.resource.data.teamId)).data.categories
+        && get(/databases/$(database)/documents/teams/$(request.resource.data.teamId)).data.type == 'EQUIPO'
         && request.resource.data.invitedEmail is string
         && request.resource.data.invitedEmail.size() > 3
         && request.resource.data.invitedEmail.size() <= 254
@@ -961,7 +962,9 @@ service cloud.firestore {
         && resource.data.invitedEmail == request.auth.token.email
         && resource.data.status == 'PENDING'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && request.resource.data.status in ['ACCEPTED', 'DECLINED'];
+        && request.resource.data.status in ['ACCEPTED', 'DECLINED']
+        && (request.resource.data.status == 'DECLINED'
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['JUGADOR']));
       allow delete: if request.auth != null
         && get(/databases/$(database)/documents/teams/$(resource.data.teamId)).data.createdBy == request.auth.uid;
     }
@@ -977,6 +980,7 @@ service cloud.firestore {
 
       allow create: if request.auth != null
         && request.auth.token.email_verified == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['JUGADOR'])
         && request.resource.data.keys().hasOnly([
           'teamId', 'userId', 'inviteId', 'joinCodeId', 'acceptedAt',
           'playerName', 'category', 'jerseyNumber'
@@ -1038,6 +1042,16 @@ service cloud.firestore {
           || (request.resource.data.jerseyNumber is int
             && request.resource.data.jerseyNumber >= 0
             && request.resource.data.jerseyNumber <= 99));
+      // El jugador actualiza el nombre de sus plantillas al editar Mi perfil.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerName'])
+        && request.resource.data.playerName is string
+        && request.resource.data.playerName.size() > 0
+        && request.resource.data.playerName.size() <= 80
+        && request.resource.data.playerName == (
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.firstName
+          + ' ' + getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastName);
       allow delete: if request.auth != null
         && get(/databases/$(database)/documents/teams/$(resource.data.teamId)).data.createdBy == request.auth.uid;
     }
@@ -1099,6 +1113,7 @@ service cloud.firestore {
         && request.resource.data.teamId is string
         && request.resource.data.teamName == get(/databases/$(database)/documents/teams/$(request.resource.data.teamId)).data.name
         && request.resource.data.categories == get(/databases/$(database)/documents/teams/$(request.resource.data.teamId)).data.categories
+        && get(/databases/$(database)/documents/teams/$(request.resource.data.teamId)).data.type == 'EQUIPO'
         && get(/databases/$(database)/documents/teams/$(request.resource.data.teamId)).data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.expiresAt is timestamp

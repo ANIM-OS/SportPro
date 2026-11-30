@@ -29,18 +29,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import dev.dreamteam.sportpro.ui.components.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -69,16 +69,18 @@ import dev.dreamteam.sportpro.domain.access.TeamAccess
 
 @Composable
 fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, canUseCoachTools: Boolean, onBack: () -> Unit,
-    onEmailInvite: (category: String) -> Unit, onOpenTeam: (Team) -> Unit = {}, onOpenMatches: () -> Unit = {}) {
+    onEmailInvite: (category: String) -> Unit, onOpenTeam: (Team) -> Unit = {}, onOpenMatches: () -> Unit = {},
+    isPendingSync: Boolean = false) {
     val state by viewModel.uiState.collectAsState()
     val owner = TeamAccess.canManage(team, userId)
     // Invitar, QR y alineaciones exigen aprobación; editar el equipo y su plantilla, no.
-    val approvedOwner = owner && canUseCoachTools
+    val approvedOwner = owner && canUseCoachTools && team.type == "EQUIPO"
     var tab by remember(team.id) { mutableStateOf(0) }
     var category by remember(team.id) { mutableStateOf(team.categories.firstOrNull().orEmpty()) }
     var editingMember by remember { mutableStateOf<TeamMember?>(null) }
     var removingMember by remember { mutableStateOf<TeamMember?>(null) }
     var selectingAcademyTeam by remember { mutableStateOf(false) }
+    var showJoinQr by remember(team.id) { mutableStateOf(false) }
     var formation by remember(team.id, category) { mutableStateOf("4-3-3") }
     var positions by remember(team.id, category) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var selectedSlot by remember { mutableStateOf<Int?>(null) }
@@ -97,16 +99,10 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
     }
 
     LaunchedEffect(team.id) {
-        viewModel.openTeam(team)
+        if (team.type == "EQUIPO") viewModel.openTeam(team)
     }
-    LaunchedEffect(team.id, approvedOwner) {
-        if (approvedOwner && state.joinCode == null) {
-            viewModel.loadOrCreateJoinCode(team)
-        }
-    }
-
     DisposableEffect(team.id) { onDispose { viewModel.closeTeam() } }
-    LaunchedEffect(team.id, category) { if (category.isNotBlank()) viewModel.watchLineup(team, category) }
+    LaunchedEffect(team.id, category) { if (team.type == "EQUIPO" && category.isNotBlank()) viewModel.watchLineup(team, category) }
     LaunchedEffect(state.lineup, category) {
         formation = state.lineup?.formation ?: "4-3-3"
         positions = state.lineup?.positions ?: emptyMap()
@@ -165,6 +161,8 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
             TextButton(onClick = onBack) { Text("← Volver") }
             Text(team.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
+        if (isPendingSync) Text("Creación pendiente de sincronizar con el servidor.",
+            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 TeamPhoto(team)
@@ -176,7 +174,7 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
                         },
                         enabled = !state.isUploadingPhoto
                     ) {
-                        Text(if (state.isUploadingPhoto) "Subiendo logo…" else "📷 Cambiar / Agregar logo del equipo")
+                        Text(if (state.isUploadingPhoto) "Subiendo logo…" else "📷 Cambiar / Agregar logo ${if (team.type == "ACADEMIA") "de la academia" else "del equipo"}")
                     }
                 }
                 state.teamActionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -201,7 +199,7 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
                     Text("Equipos de la academia (${academyTeams.size})", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
                     if (academyTeams.isEmpty()) {
-                        Text("Aún no hay equipos vinculados. Al crear uno, selecciónala como academia.",
+                        Text("Aún no hay equipos vinculados. Crea un equipo y vincúlalo aquí después.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else academyTeams.forEach { academyTeam ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -221,7 +219,12 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
             }
         }
         if (approvedOwner) {
-            Spacer(Modifier.height(10.dp))
+            TextButton(enabled = !isPendingSync, onClick = {
+                showJoinQr = !showJoinQr
+                if (showJoinQr) viewModel.loadOrCreateJoinCode(team)
+            }) { Text(if (showJoinQr) "Ocultar QR" else "Usar QR para solicitar ingreso") }
+        }
+        if (approvedOwner && showJoinQr) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("QR para unirse", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -245,80 +248,83 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("PLANTILLA") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ALINEACIÓN") })
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            team.categories.forEach { item ->
-                FilterChip(selected = item == category, onClick = { category = item }, label = { Text(item) })
+        if (team.type == "EQUIPO") {
+            Spacer(Modifier.height(12.dp))
+            TabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("PLANTILLA") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ALINEACIÓN") })
             }
-        }
-        state.managementError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        state.managementMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-        if (state.membersLoading) CircularProgressIndicator()
-        if (tab == 0) {
-            if (owner && state.joinRequests.isNotEmpty()) {
-                Text("Solicitudes de ingreso", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                state.joinRequests.forEach { request ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("${request.playerName} · ${request.category}")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(enabled = !state.managementBusy,
-                                    onClick = { viewModel.resolveJoinRequest(team, request, true) }) { Text("Aprobar") }
-                                TextButton(enabled = !state.managementBusy,
-                                    onClick = { viewModel.resolveJoinRequest(team, request, false) }) { Text("Rechazar") }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                team.categories.forEach { item ->
+                    FilterChip(selected = item == category, onClick = { category = item }, label = { Text(item) })
+                }
+            }
+            state.managementError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            state.managementMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (state.membersLoading) CircularProgressIndicator()
+            if (tab == 0) {
+                if (owner && state.joinRequests.isNotEmpty()) {
+                    Text("Solicitudes de ingreso", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    state.joinRequests.forEach { request ->
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("${request.playerName} · ${request.category}")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(enabled = !state.managementBusy,
+                                        onClick = { viewModel.resolveJoinRequest(team, request, true) }) { Text("Aprobar") }
+                                    TextButton(enabled = !state.managementBusy,
+                                        onClick = { viewModel.resolveJoinRequest(team, request, false) }) { Text("Rechazar") }
+                                }
                             }
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(10.dp))
-            }
-            if (approvedOwner) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onEmailInvite(category) }) { Text("Invitar por correo") }
+                if (approvedOwner) {
+                    Button(onClick = { onEmailInvite(category) }, enabled = !isPendingSync,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Invitar jugador a $category")
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(10.dp))
-            }
-            val roster = state.members.filter { it.category == category }
-            Text("${roster.size} ${if (roster.size == 1) "jugador" else "jugadores"} en $category", fontWeight = FontWeight.SemiBold)
-            if (roster.isEmpty()) Text("Todavía no hay jugadores en esta categoría.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            roster.forEach { member ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${member.jerseyNumber?.let { "#$it  " } ?: ""}${member.playerName}")
-                        if (owner) TextButton(onClick = { editingMember = member }) { Text("Editar") }
+                val roster = state.members.filter { it.category == category }
+                Text("${roster.size} ${if (roster.size == 1) "jugador" else "jugadores"} en $category", fontWeight = FontWeight.SemiBold)
+                if (roster.isEmpty()) Text("Todavía no hay jugadores en esta categoría.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                roster.forEach { member ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${member.jerseyNumber?.let { "#$it  " } ?: ""}${member.playerName}")
+                            if (owner) TextButton(onClick = { editingMember = member }) { Text("Editar") }
+                        }
                     }
                 }
-            }
-            val uncategorized = state.members.filter { it.category.isBlank() }
-            if (uncategorized.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Text("SIN CATEGORÍA", fontWeight = FontWeight.Bold)
-                uncategorized.forEach { member ->
-                    if (owner) TextButton(onClick = { editingMember = member }) { Text("${member.playerName} · Asignar categoría") }
-                    else Text(member.playerName)
+                val uncategorized = state.members.filter { it.category.isBlank() }
+                if (uncategorized.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("SIN CATEGORÍA", fontWeight = FontWeight.Bold)
+                    uncategorized.forEach { member ->
+                        if (owner) TextButton(onClick = { editingMember = member }) { Text("${member.playerName} · Asignar categoría") }
+                        else Text(member.playerName)
+                    }
                 }
-            }
-        } else {
-            Text("FORMACIÓN BASE", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("4-3-3", "4-4-2", "3-5-2").forEach { item ->
-                    FilterChip(selected = formation == item, onClick = { if (approvedOwner) { formation = item; positions = emptyMap() } },
-                        label = { Text(item) })
+            } else {
+                Text("FORMACIÓN BASE", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("4-3-3", "4-4-2", "3-5-2").forEach { item ->
+                        FilterChip(selected = formation == item, onClick = { if (approvedOwner) { formation = item; positions = emptyMap() } },
+                            label = { Text(item) })
+                    }
                 }
-            }
-            Text(if (approvedOwner) "Toca una posición para asignar un jugador" else "Alineación guardada", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(10.dp))
-            LineupPitch(formation, positions, state.members, approvedOwner) { selectedSlot = it }
-            Spacer(Modifier.height(12.dp))
-            if (approvedOwner) Button(onClick = { viewModel.saveLineup(team, TeamLineup(category, formation, positions)) },
-                enabled = !state.managementBusy && !state.lineupLoading && category.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text("Guardar alineación")
+                Text(if (approvedOwner) "Toca una posición para asignar un jugador" else "Alineación guardada", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
+                LineupPitch(formation, positions, state.members, approvedOwner) { selectedSlot = it }
+                Spacer(Modifier.height(12.dp))
+                if (approvedOwner) Button(onClick = { viewModel.saveLineup(team, TeamLineup(category, formation, positions)) },
+                    enabled = !state.managementBusy && !state.lineupLoading && category.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Guardar alineación")
+                }
             }
         }
     }
@@ -327,20 +333,21 @@ fun TeamManagementScreen(team: Team, userId: String, viewModel: TeamsViewModel, 
 @Composable
 private fun MemberDialog(team: Team, member: TeamMember, busy: Boolean, error: String?,
                          onDismiss: () -> Unit, onSave: (TeamMember) -> Unit, onRemove: () -> Unit) {
-    var name by remember(member.userId) { mutableStateOf(member.playerName) }
     var category by remember(member.userId) { mutableStateOf(member.category.ifBlank { team.categories.firstOrNull().orEmpty() }) }
     var jersey by remember(member.userId) { mutableStateOf(member.jerseyNumber?.toString().orEmpty()) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Editar jugador") },
         text = {
             Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it.take(80) }, label = { Text("Nombre") })
+                Text(member.playerName, style = MaterialTheme.typography.titleMedium)
+                Text("El jugador cambia su nombre desde Mi perfil.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(jersey, { jersey = it.filter(Char::isDigit).take(2) }, label = { Text("Dorsal") })
                 team.categories.forEach { item -> FilterChip(selected = item == category, onClick = { category = item }, label = { Text(item) }) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = onRemove, enabled = !busy) { Text("Retirar del equipo", color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(member.copy(playerName = name, category = category, jerseyNumber = jersey.toIntOrNull())) }, enabled = !busy) { Text("Guardar") } },
+        confirmButton = { TextButton(onClick = { onSave(member.copy(category = category, jerseyNumber = jersey.toIntOrNull())) }, enabled = !busy) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } })
 }
 

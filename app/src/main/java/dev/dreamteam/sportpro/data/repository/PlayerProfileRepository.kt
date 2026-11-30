@@ -85,7 +85,6 @@ class PlayerProfileRepository {
      */
     fun saveProfile(profile: PlayerProfile, includePrivate: Boolean, onSuccess: () -> Unit, onError: (String) -> Unit) {
         val sport = hashMapOf<String, Any?>(
-            "fullName" to profile.fullName,
             "position" to profile.position,
             "dominantFoot" to profile.dominantFoot,
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -93,6 +92,7 @@ class PlayerProfileRepository {
         )
         val batch = firestore.batch()
         if (includePrivate) {
+            sport["fullName"] = profile.fullName
             SENSITIVE_FIELDS.forEach { sport[it] = FieldValue.delete() }
             batch.set(privates.document(profile.playerId), mapOf(
                 "heightCm" to profile.heightCm,

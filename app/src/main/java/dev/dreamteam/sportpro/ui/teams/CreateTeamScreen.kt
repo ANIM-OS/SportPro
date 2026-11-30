@@ -1,5 +1,7 @@
 package dev.dreamteam.sportpro.ui.teams
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,8 +45,11 @@ fun CreateTeamScreen(
     var city by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var showOptionalDetails by remember { mutableStateOf(false) }
     val availableCategories = SportCatalog.CATEGORIES
     var selectedCategories by remember { mutableStateOf(emptySet<String>()) }
+    val isAcademy = selectedType == "ACADEMIA"
+    val photoLabel = if (isAcademy) "de la academia" else "del equipo"
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -61,7 +67,10 @@ fun CreateTeamScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("NUEVO EQUIPO", fontWeight = FontWeight.Bold, fontSize = 20.sp) },
+                title = {
+                    Text(if (isAcademy) "Nueva academia" else "Nuevo equipo",
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Volver")
@@ -98,7 +107,8 @@ fun CreateTeamScreen(
                         onClick = { selectedType = typeKey },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(48.dp)
+                            .testTag("create_type_${typeKey.lowercase()}"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
@@ -115,11 +125,19 @@ fun CreateTeamScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (isAcademy) "Una academia agrupa equipos. Podrás vincularlos después de crearla."
+                    else "Un equipo reúne jugadores y permite planificar entrenamientos y partidos. No necesitas crear una academia primero.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+
             Spacer(modifier = Modifier.height(20.dp))
 
             // NOMBRE
             Text(
-                text = "NOMBRE",
+                text = "NOMBRE ${if (isAcademy) "DE LA ACADEMIA" else "DEL EQUIPO"} *",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -130,8 +148,8 @@ fun CreateTeamScreen(
             OutlinedTextField(
                 value = teamName,
                 onValueChange = { teamName = it },
-                placeholder = { Text("ej. FC Halcones") },
-                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(if (isAcademy) "ej. Academia Halcones" else "ej. FC Halcones") },
+                modifier = Modifier.fillMaxWidth().testTag("create_team_name"),
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -144,45 +162,11 @@ fun CreateTeamScreen(
                 singleLine = true
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(city, { city = it.take(80) }, label = { Text("Ciudad") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(description, { description = it.take(500) }, label = { Text("Descripción") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-            
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // FOTO DEL EQUIPO
-            Text(
-                text = "FOTO DEL EQUIPO",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Text(
-                    text = if (photoUri != null) "✓ Imagen seleccionada" else "+ Seleccionar foto del equipo",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
             Spacer(modifier = Modifier.height(20.dp))
 
             // CATEGORÍAS DEL EQUIPO
             Text(
-                text = "CATEGORÍAS DEL EQUIPO",
+                text = "CATEGORÍAS ${if (isAcademy) "DE LA ACADEMIA" else "DEL EQUIPO"} *",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -235,10 +219,39 @@ fun CreateTeamScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Las reglas de edad por categoría serán definidas por el equipo.",
+                text = if (isAcademy) "Los equipos vinculados deberán usar categorías incluidas en esta academia."
+                    else "Las reglas de edad por categoría serán definidas por el equipo.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp
             )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            TextButton(onClick = { showOptionalDetails = !showOptionalDetails }, modifier = Modifier.testTag("create_optional_details")) {
+                Text(if (showOptionalDetails) "Ocultar detalles opcionales"
+                    else if (city.isNotBlank() || description.isNotBlank() || photoUri != null) "Editar detalles opcionales añadidos"
+                    else "Añadir ciudad, descripción o foto (opcional)")
+            }
+            if (showOptionalDetails) {
+                OutlinedTextField(city, { city = it.take(80) }, label = { Text("Ciudad (opcional)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(description, { description = it.take(500) }, label = { Text("Descripción (opcional)") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 2)
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Text(
+                        text = if (photoUri != null) "✓ Imagen seleccionada" else "Seleccionar foto $photoLabel (opcional)",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
 
             if (uiState.createError != null) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -260,7 +273,7 @@ fun CreateTeamScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Buttons at the bottom of the scrollable content
+            // Acción principal al final del formulario.
             Button(
                 onClick = {
                     viewModel.createTeam(
@@ -275,7 +288,8 @@ fun CreateTeamScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(50.dp)
+                    .testTag("create_team_submit"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 enabled = canCreateTeam && !uiState.isCreating && selectedCategories.isNotEmpty()
@@ -284,31 +298,12 @@ fun CreateTeamScreen(
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
                 } else {
                     Text(
-                        text = "REGISTRAR",
+                        text = if (isAcademy) "CREAR ACADEMIA" else "CREAR EQUIPO",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Text(
-                    text = "CANCELAR",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))

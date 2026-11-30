@@ -13,8 +13,14 @@ import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
     primary = SportOrange,
+    primaryContainer = Color(0xFF392417),
+    onPrimaryContainer = Color(0xFFFFD6BA),
     secondary = SportOrangeLight,
+    secondaryContainer = Color(0xFF33251B),
+    onSecondaryContainer = Color(0xFFFFD6BA),
     tertiary = SportOrange,
+    tertiaryContainer = Color(0xFF3B2B1E),
+    onTertiaryContainer = Color(0xFFFFD6BA),
     background = DarkBackground,
     surface = DarkSurface,
     surfaceVariant = DarkBorder,
@@ -27,8 +33,14 @@ private val DarkColorScheme = darkColorScheme(
 
 private val LightColorScheme = lightColorScheme(
     primary = SportOrangeLight,
+    primaryContainer = Color(0xFFFFE8D9),
+    onPrimaryContainer = Color(0xFF642800),
     secondary = SportOrange,
+    secondaryContainer = Color(0xFFFFF0E5),
+    onSecondaryContainer = Color(0xFF642800),
     tertiary = SportOrangeLight,
+    tertiaryContainer = Color(0xFFFFEAD9),
+    onTertiaryContainer = Color(0xFF642800),
     background = LightBackground,
     surface = LightSurface,
     surfaceVariant = LightBorder,

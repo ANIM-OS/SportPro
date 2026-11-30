@@ -37,18 +37,28 @@ sealed interface AuthState {
 private const val MAX_NAME_LENGTH = 100
 internal const val NO_CONNECTION_MESSAGE = "Sin conexión. Revisa tu internet e inténtalo de nuevo"
 
-private data class ProfileName(val firstName: String, val lastName: String) {
+data class AccountName(val firstName: String, val lastName: String) {
+    val fullName: String get() = "$firstName $lastName".trim()
+
     fun toFields(): Map<String, Any> = buildMap {
         firstName.trim().take(MAX_NAME_LENGTH).takeIf { it.isNotEmpty() }?.let { put("firstName", it) }
         lastName.trim().take(MAX_NAME_LENGTH).takeIf { it.isNotEmpty() }?.let { put("lastName", it) }
     }
 
     companion object {
-        fun fromDisplayName(displayName: String?): ProfileName? {
+        fun fromDisplayName(displayName: String?): AccountName? {
             val parts = displayName?.trim()?.split(Regex("\\s+"), limit = 2) ?: return null
-            return ProfileName(parts[0], parts.getOrElse(1) { "" }).takeIf { it.firstName.isNotEmpty() }
+            return AccountName(parts[0], parts.getOrElse(1) { "" }).takeIf { it.firstName.isNotEmpty() }
         }
     }
+}
+
+internal fun validateAccountName(firstName: String, lastName: String): String? = when {
+    firstName.isBlank() -> "Ingresa tu nombre"
+    lastName.isBlank() -> "Ingresa tu apellido"
+    firstName.trim().length > MAX_NAME_LENGTH || lastName.trim().length > MAX_NAME_LENGTH ->
+        "El nombre y el apellido deben tener como máximo $MAX_NAME_LENGTH caracteres"
+    else -> null
 }
 
 class AuthViewModel : ViewModel() {
@@ -58,11 +68,15 @@ class AuthViewModel : ViewModel() {
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
     private val _sessionRoles = MutableStateFlow<Set<AppRole>>(emptySet())
     val sessionRoles: StateFlow<Set<AppRole>> = _sessionRoles.asStateFlow()
+    private val _sessionName = MutableStateFlow<String?>(null)
+    val sessionName: StateFlow<String?> = _sessionName.asStateFlow()
+    private val _accountName = MutableStateFlow<AccountName?>(null)
+    val accountName: StateFlow<AccountName?> = _accountName.asStateFlow()
     // null mientras se consulta, para no mostrar "pendiente" a un entrenador aprobado.
     private val _coachApproved = MutableStateFlow<Boolean?>(null)
     val coachApproved: StateFlow<Boolean?> = _coachApproved.asStateFlow()
     private var coachApprovalListener: ListenerRegistration? = null
-    private var pendingName: ProfileName? = null
+    private var pendingName: AccountName? = null
 
     private fun watchCoachApproval(userId: String) {
         coachApprovalListener?.remove()
@@ -108,7 +122,7 @@ class AuthViewModel : ViewModel() {
                 val user = result.user
                 if (user == null) _authState.value = AuthState.Error("No se pudo crear la cuenta")
                 else {
-                    pendingName = ProfileName(firstName, lastName)
+                    pendingName = AccountName(firstName, lastName)
                     val displayName = UserProfileChangeRequest.Builder()
                         .setDisplayName("${firstName.trim()} ${lastName.trim()}")
                         .build()
@@ -160,7 +174,7 @@ class AuthViewModel : ViewModel() {
                 val googleProfile = result.additionalUserInfo?.profile
                 pendingName = (googleProfile?.get("given_name") as? String)
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { ProfileName(it, googleProfile["family_name"] as? String ?: "") }
+                    ?.let { AccountName(it, googleProfile["family_name"] as? String ?: "") }
                 resolveProfile(result.user?.uid, result.additionalUserInfo?.isNewUser == true)
             }
             .addOnFailureListener { error -> fail(error, "No se pudo iniciar sesión con Google") }
@@ -194,7 +208,7 @@ class AuthViewModel : ViewModel() {
             "roles" to roles.map { it.code },
             "profileComplete" to true
         )
-        val name = pendingName ?: ProfileName.fromDisplayName(user.displayName)
+        val name = pendingName ?: AccountName.fromDisplayName(user.displayName)
         return firestore.runTransaction { transaction ->
             val creationFields = if (transaction.get(userRef).exists()) {
                 emptyMap()
@@ -207,6 +221,8 @@ class AuthViewModel : ViewModel() {
     }
 
     private fun finishProfile(userId: String, roles: Set<AppRole>, isNewUser: Boolean = false) {
+        _accountName.value = pendingName ?: AccountName.fromDisplayName(auth.currentUser?.displayName)
+        _sessionName.value = _accountName.value?.fullName?.takeIf { it.isNotBlank() }
         pendingName = null
         _sessionRoles.value = roles
         watchCoachApproval(userId)
@@ -225,11 +241,61 @@ class AuthViewModel : ViewModel() {
             .addOnFailureListener { error -> fail(error, "No se pudo enviar el enlace") }
     }
 
+    /** Firestore es el perfil de la app; Firebase Auth conserva el nombre visible de la cuenta. */
+    fun saveAccountName(firstName: String, lastName: String, onResult: (Boolean, String) -> Unit) {
+        validateAccountName(firstName, lastName)?.let { onResult(false, it); return }
+        val user = auth.currentUser ?: run {
+            onResult(false, "Tu sesión expiró. Inicia sesión nuevamente")
+            return
+        }
+        val name = AccountName(firstName.trim(), lastName.trim())
+        val isPlayer = AppRole.PLAYER in _sessionRoles.value
+        if (isPlayer && name.fullName.length > 80) {
+            onResult(false, "El nombre completo del jugador admite hasta 80 caracteres")
+            return
+        }
+        val saved = {
+            if (auth.currentUser?.uid == user.uid) {
+                _accountName.value = name
+                _sessionName.value = name.fullName
+                user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.fullName).build())
+                    .addOnCompleteListener { result ->
+                        onResult(true, if (result.isSuccessful) "Datos personales actualizados"
+                            else "Nombre guardado en SportPro. No se pudo sincronizar con tu cuenta de acceso")
+                    }
+            }
+        }
+        val failed: (Exception) -> Unit = { error ->
+            if (auth.currentUser?.uid == user.uid) onResult(false, authErrorMessage(error, "No se pudo guardar tu nombre"))
+        }
+        val userRef = firestore.collection("users").document(user.uid)
+        if (!isPlayer) {
+            userRef.update(name.toFields()).addOnSuccessListener { saved() }.addOnFailureListener(failed)
+            return
+        }
+        // El perfil deportivo y las plantillas muestran el mismo nombre de la cuenta.
+        firestore.collection("teamMemberships").whereEqualTo("userId", user.uid).get()
+            .addOnSuccessListener { memberships ->
+                val batch = firestore.batch()
+                batch.update(userRef, name.toFields())
+                batch.set(firestore.collection("playerProfiles").document(user.uid), mapOf(
+                    "fullName" to name.fullName,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "updatedBy" to user.uid
+                ), SetOptions.merge())
+                memberships.documents.forEach { batch.update(it.reference, "playerName", name.fullName) }
+                batch.commit().addOnSuccessListener { saved() }.addOnFailureListener(failed)
+            }
+            .addOnFailureListener(failed)
+    }
+
     private fun resolveProfile(userId: String?, isNewUser: Boolean) {
         if (userId == null) {
             _authState.value = AuthState.Error("No se pudo validar la sesión")
             return
         }
+        _sessionName.value = null
+        _accountName.value = null
         watchCoachApproval(userId)
         if (isNewUser) {
             _sessionRoles.value = emptySet()
@@ -244,6 +310,11 @@ class AuthViewModel : ViewModel() {
                     return@addOnSuccessListener
                 }
                 val roles = profile.get("roles") as? List<*>
+                val first = profile.getString("firstName")?.trim().orEmpty()
+                val last = profile.getString("lastName")?.trim().orEmpty()
+                _accountName.value = if (first.isNotBlank() || last.isNotBlank()) AccountName(first, last)
+                    else AccountName.fromDisplayName(auth.currentUser?.displayName)
+                _sessionName.value = _accountName.value?.fullName?.takeIf { it.isNotBlank() }
                 val profileComplete = profile.getBoolean("profileComplete") == true
                 val parsedRoles = roles?.filterIsInstance<String>()?.mapNotNull(AppRole::fromCode)?.toSet() ?: emptySet()
                 val hasRoles = parsedRoles.isNotEmpty()
@@ -288,6 +359,8 @@ class AuthViewModel : ViewModel() {
         coachApprovalListener = null
         _coachApproved.value = null
         _sessionRoles.value = emptySet()
+        _sessionName.value = null
+        _accountName.value = null
         pendingName = null
         resetState()
     }

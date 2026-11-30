@@ -2,24 +2,29 @@ package dev.dreamteam.sportpro.ui.live
 
 import dev.dreamteam.sportpro.data.model.MatchStatus
 import dev.dreamteam.sportpro.ui.callups.rememberMinuteClock
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import dev.dreamteam.sportpro.ui.components.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -88,7 +95,7 @@ fun LiveMatchScreen(isCoach: Boolean, isPlayer: Boolean, isGuardian: Boolean,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (teamIdFilter != null) TextButton(onClick = onBack) { Text("← Equipos") }
-        Text(if (teamIdFilter == null) "Partidos" else "Partidos del equipo", style = MaterialTheme.typography.headlineSmall)
+        if (teamIdFilter != null) Text("Partidos del equipo", style = MaterialTheme.typography.headlineSmall)
         if (sections.size > 1) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -139,21 +146,55 @@ private fun CoachMatches(open: (MatchEntry) -> Unit, teamIdFilter: String?) {
         MatchEditor(team, null, repository, onDismiss = { creatingFor = null },
             onSaved = { creatingFor = null; message = "Partido registrado en ${team.name}." })
     }
-    Text(if (teamIdFilter == null) "Mis equipos" else "Mis partidos", style = MaterialTheme.typography.titleMedium)
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-    if (!loading && teams.isEmpty() && error == null) Text("Aún no tienes equipos registrados.")
-    teams.filter { teamIdFilter == null || it.id == teamIdFilter }.forEach { team ->
-        Text(team.name, style = MaterialTheme.typography.titleSmall)
-        OutlinedButton(onClick = { creatingFor = team }) { Text("Registrar partido") }
-        val matches = matchesByTeam[team.id]
-        if (matches == null && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (matches?.isEmpty() == true) Text("Sin partidos registrados.")
-        val now = System.currentTimeMillis()
-        matches?.sortedWith(compareBy<CallupMatch> { it.kickoff.toDate().time < now }
-            .thenBy { kotlin.math.abs(it.kickoff.toDate().time - now) })?.forEach { match ->
-            key(match.id) { MatchCard(match, team.name) { open(MatchEntry(match.copy(teamName = team.name), MatchViewer.Owner(team))) } }
+    val visibleTeams = teams.filter { teamIdFilter == null || it.id == teamIdFilter }
+    if (!loading && visibleTeams.isEmpty() && error == null) {
+        Text(if (teamIdFilter == null) "Aún no tienes equipos registrados."
+            else "Este equipo no aparece entre los que gestionas.")
+    }
+    val now = rememberMinuteClock()
+    visibleTeams.forEachIndexed { index, team ->
+        if (index > 0) HorizontalDivider()
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(team.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Button(onClick = { creatingFor = team }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Nuevo partido")
+                }
+            }
+            val matches = matchesByTeam[team.id]
+            if (matches == null && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (matches?.isEmpty() == true) Text("Aún no hay partidos de este equipo.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val inProgress = matches.orEmpty().filter { it.status(now) == MatchStatus.LIVE }
+                .sortedBy { it.kickoff.toDate().time }
+            val upcoming = matches.orEmpty().filter { it.kickoff.toDate().time > now }
+                .sortedBy { it.kickoff.toDate().time }
+            val previous = matches.orEmpty().filter { it.status(now) == MatchStatus.FINISHED }
+                .sortedByDescending { it.kickoff.toDate().time }
+            if (inProgress.isNotEmpty()) Text("En juego", style = MaterialTheme.typography.titleMedium)
+            inProgress.forEach { match ->
+                key(match.id) { MatchCard(match, null, featured = true) {
+                    open(MatchEntry(match.copy(teamName = team.name), MatchViewer.Owner(team)))
+                } }
+            }
+            if (upcoming.isNotEmpty()) Text(if (upcoming.size == 1) "Próximo partido" else "Próximos partidos",
+                style = MaterialTheme.typography.titleMedium)
+            upcoming.forEachIndexed { matchIndex, match ->
+                key(match.id) { MatchCard(match, null, featured = matchIndex == 0) {
+                    open(MatchEntry(match.copy(teamName = team.name), MatchViewer.Owner(team)))
+                } }
+            }
+            if (previous.isNotEmpty()) Text("Anteriores", style = MaterialTheme.typography.titleMedium)
+            previous.forEach { match ->
+                key(match.id) { MatchCard(match, null) {
+                    open(MatchEntry(match.copy(teamName = team.name), MatchViewer.Owner(team)))
+                } }
+            }
         }
     }
 }
@@ -294,20 +335,41 @@ private fun AdminMatches(open: (MatchEntry) -> Unit, teamIdFilter: String?) {
 
 @Composable
 private fun MatchCard(match: CallupMatch, teamName: String?, cancelled: Boolean = false,
-    callupLabel: String? = null, onOpen: () -> Unit) {
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (teamName == null) "vs ${match.opponent}" else "$teamName vs ${match.opponent}",
-                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+    callupLabel: String? = null, featured: Boolean = false, onOpen: () -> Unit) {
+    val now = rememberMinuteClock()
+    val status = if (cancelled) MatchStatus.CANCELLED else match.status(now)
+    val colors = MaterialTheme.colorScheme
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = if (featured) colors.primary.copy(alpha = 0.1f) else colors.surface),
+        border = BorderStroke(1.dp, if (featured) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (featured) 8.dp else 5.dp)) {
+                Text(if (teamName.isNullOrBlank()) "vs ${match.opponent}" else "$teamName vs ${match.opponent}",
+                    style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Text(dateLabel(match.kickoff.toDate().time),
+                    style = if (featured) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(match.category, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Surface(shape = RoundedCornerShape(50),
+                        color = if (status == MatchStatus.LIVE || status == MatchStatus.NOT_STARTED)
+                            colors.primary.copy(alpha = 0.14f) else colors.surfaceVariant) {
+                        Text(status.label, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (status == MatchStatus.LIVE || status == MatchStatus.NOT_STARTED)
+                                colors.primary else colors.onSurfaceVariant)
+                    }
+                }
+                callupLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.error) }
             }
-            Text("${match.category} · ${dateLabel(match.kickoff.toDate().time)} (hora local)", style = MaterialTheme.typography.bodyMedium)
-            // US-15: estado único; el reloj avanza cada minuto (la tutora no ve endedAt: para ella finaliza a las 24 h).
-            val now = rememberMinuteClock()
-            Text(if (cancelled) MatchStatus.CANCELLED.label else match.status(now).label, style = MaterialTheme.typography.labelMedium)
-            callupLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error) }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null,
+                tint = colors.onSurfaceVariant)
         }
     }
 }

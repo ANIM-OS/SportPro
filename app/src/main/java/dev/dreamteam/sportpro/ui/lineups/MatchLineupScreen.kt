@@ -1,5 +1,7 @@
 package dev.dreamteam.sportpro.ui.lineups
 
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState

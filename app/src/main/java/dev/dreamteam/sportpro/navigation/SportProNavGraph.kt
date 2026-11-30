@@ -1,6 +1,5 @@
 package dev.dreamteam.sportpro.navigation
 
-import androidx.compose.foundation.BorderStroke
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,19 +9,8 @@ import dev.dreamteam.sportpro.data.repository.MonthlyFeeRepository
 import dev.dreamteam.sportpro.notifications.AnnouncementNotifications
 import dev.dreamteam.sportpro.ui.announcements.AnnouncementsScreen
 import dev.dreamteam.sportpro.ui.announcements.rememberAnnouncementFeed
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,28 +21,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -74,7 +59,6 @@ import dev.dreamteam.sportpro.ui.tryouts.TryoutsViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,8 +69,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.dreamteam.sportpro.ui.auth.AppRole
+import dev.dreamteam.sportpro.ui.auth.AccountName
 import dev.dreamteam.sportpro.ui.auth.RoleAccess
 import dev.dreamteam.sportpro.ui.auth.RoleCapability
+import dev.dreamteam.sportpro.ui.components.SportProBrandMark
 import dev.dreamteam.sportpro.ui.community.CommunityScreen
 import dev.dreamteam.sportpro.ui.community.CommunityViewModel
 import dev.dreamteam.sportpro.ui.community.CreatePostScreen
@@ -102,7 +88,10 @@ import dev.dreamteam.sportpro.ui.teams.TeamsViewModel
 import dev.dreamteam.sportpro.ui.live.LiveMatchScreen
 import dev.dreamteam.sportpro.ui.home.HomeScreen
 import dev.dreamteam.sportpro.ui.more.MoreScreen
+import dev.dreamteam.sportpro.ui.profile.ProfileScreen
 import dev.dreamteam.sportpro.ui.statistics.StatisticsScreen
+import androidx.compose.ui.text.style.TextOverflow
+import java.time.LocalTime
 
 sealed class SportProRoute(
     val route: String,
@@ -143,6 +132,11 @@ sealed class SportProRoute(
         title = "Más"
     )
 
+    data object Profile : SportProRoute(
+        route = "profile",
+        title = "Perfil"
+    )
+
     // ── US-17 · Anuncios internos por equipo ──
     data object Announcements : SportProRoute(
         route = "announcements",
@@ -173,6 +167,11 @@ sealed class SportProRoute(
     data object Training : SportProRoute(
         route = "training",
         title = "Entrenar"
+    )
+
+    data object PlanTraining : SportProRoute(
+        route = "training/plan",
+        title = "Planificar sesión"
     )
 
     // ── US-12 · Catálogo de eventos del equipo (el global del admin está en Entrenamientos) ──
@@ -207,10 +206,12 @@ sealed class SportProRoute(
 @Composable
 fun SportProNavGraph(
     userName: String?,
+    userEmail: String? = null,
+    accountName: AccountName? = null,
     roles: Set<AppRole>,
     coachApproved: Boolean?,
     onLogout: () -> Unit,
-    onEditRoles: () -> Unit,
+    onSaveName: (String, String, (Boolean, String) -> Unit) -> Unit,
     isLoading: Boolean = false,
     isDarkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {}
@@ -227,7 +228,8 @@ fun SportProNavGraph(
     val moreRoutes = setOf(
         SportProRoute.Announcements.route,
         SportProRoute.Statistics.route,
-        SportProRoute.Training.route
+        SportProRoute.Training.route,
+        SportProRoute.PlanTraining.route
     )
 
     // US-17: anuncios en tiempo real, contador de no leídos y temas FCM de los equipos del usuario.
@@ -243,8 +245,17 @@ fun SportProNavGraph(
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
+    val mainTab = menuItems.firstOrNull { it.route == currentRoute }
+    val isCreatingTeam = currentRoute == SportProRoute.CreateTeam.route
     val isCoachApproved = coachApproved == true
-    val coachPending = AppRole.COACH in roles && coachApproved == false
+    val headerName = userName?.trim()?.takeIf { it.isNotBlank() }
+        ?: userEmail?.takeIf { it.isNotBlank() }
+        ?: "Mi cuenta"
+    val greeting = when (LocalTime.now().hour) {
+        in 5..11 -> "Buenos días"
+        in 12..18 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
     val openMainTab: (SportProRoute) -> Unit = { item ->
         if (item == SportProRoute.More && currentRoute in moreRoutes) {
             navController.popBackStack(SportProRoute.More.route, inclusive = false)
@@ -258,138 +269,49 @@ fun SportProNavGraph(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // El formulario tiene su propio Scaffold y TopAppBar; evita duplicar los insets del sistema.
+        contentWindowInsets = if (isCreatingTeam) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            Column {
+            if (mainTab != null) {
                 TopAppBar(
                     title = {
-                        // Un solo texto de dos colores: nunca se parte en dos líneas y,
-                        // si no entra, la letra baja hasta 14sp en vez de cortarse.
-                        val primary = MaterialTheme.colorScheme.primary
-                        val logo = remember(primary) {
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(color = primary)) { append("Sport") }
-                                withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append("Pro") }
+                        if (mainTab == SportProRoute.Home) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SportProBrandMark(isDarkTheme)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        greeting,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        headerName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // Insignia con trofeo, en los colores del tema.
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            BasicText(
-                                text = logo,
-                                style = TextStyle(
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = (-0.5).sp
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 22.sp)
-                            )
+                        } else {
+                            Text(mainTab.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         }
                     },
                     actions = {
-                        // En pantallas angostas (p. ej. Samsung A35) los botones se compactan
-                        // para dejar sitio al logo; cada texto sigue en una sola línea.
-                        val compact = LocalConfiguration.current.screenWidthDp < 400
-                        val actionFont = if (compact) 11.sp else 12.sp
-                        val buttonPadding = if (compact) PaddingValues(horizontal = 6.dp)
-                            else ButtonDefaults.TextButtonContentPadding
-                        val buttonMinWidth = if (compact) Modifier.defaultMinSize(minWidth = 1.dp) else Modifier
-
-                        // Roles management button
-                        TextButton(
-                            onClick = onEditRoles,
-                            contentPadding = buttonPadding,
-                            modifier = buttonMinWidth.padding(end = if (compact) 2.dp else 4.dp)
+                        IconButton(
+                            onClick = { navController.navigate(SportProRoute.Profile.route) { launchSingleTop = true } },
+                            modifier = Modifier.testTag("open_profile")
                         ) {
-                            Text(
-                                text = "Roles",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = actionFont,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        // Theme toggle pill button
-                        Surface(
-                            onClick = onToggleTheme,
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-                            modifier = Modifier.padding(end = if (compact) 2.dp else 4.dp)
-                        ) {
-                            Text(
-                                text = if (isDarkTheme) "🌙 MODO OSCURO" else "☀️ MODO CLARO",
-                                modifier = Modifier.padding(
-                                    horizontal = if (compact) 6.dp else 10.dp, vertical = 6.dp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = if (compact) 10.sp else 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        // Logout button
-                        TextButton(
-                            onClick = onLogout,
-                            enabled = !isLoading,
-                            contentPadding = buttonPadding,
-                            modifier = buttonMinWidth.padding(end = if (compact) 4.dp else 8.dp)
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Text(
-                                    text = "Cerrar sesión",
-                                    color = Color(0xFFFF5252),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (compact) 11.sp else 13.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Icon(Icons.Default.AccountCircle, contentDescription = "Abrir perfil")
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
-                if (coachPending) {
-                    Text(
-                        text = COACH_PENDING_MESSAGE,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.sp
-                    )
-                }
             }
         },
         bottomBar = {
-            NavigationBar(
+            if (!isCreatingTeam) NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
                 menuItems.forEach { item ->
@@ -445,12 +367,10 @@ fun SportProNavGraph(
         ) {
             composable(SportProRoute.Home.route) {
                 HomeScreen(
-                    userName = userName,
                     roles = roles,
                     coachApproved = coachApproved,
                     isAdmin = isAdmin,
                     unreadAnnouncements = announcementFeed.unread,
-                    onOpenRoles = onEditRoles,
                     onOpenMatches = { openMainTab(SportProRoute.Live) },
                     onOpenTeams = { openMainTab(SportProRoute.Teams) },
                     onOpenCommunity = { openMainTab(SportProRoute.Community) },
@@ -461,6 +381,10 @@ fun SportProNavGraph(
                     onOpenTraining = {
                         navController.navigate(SportProRoute.More.route)
                         navController.navigate(SportProRoute.Training.route)
+                    },
+                    onPlanSession = {
+                        navController.navigate(SportProRoute.More.route)
+                        navController.navigate(SportProRoute.PlanTraining.route)
                     }
                 )
             }
@@ -471,6 +395,22 @@ fun SportProNavGraph(
                     onOpenAnnouncements = { navController.navigate(SportProRoute.Announcements.route) },
                     onOpenTraining = { navController.navigate(SportProRoute.Training.route) },
                     onOpenStatistics = { navController.navigate(SportProRoute.Statistics.route) }
+                )
+            }
+
+            composable(SportProRoute.Profile.route) {
+                ProfileScreen(
+                    userName = userName,
+                    userEmail = userEmail,
+                    accountName = accountName,
+                    roles = roles,
+                    coachApproved = coachApproved,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = onToggleTheme,
+                    onLogout = onLogout,
+                    isLoggingOut = isLoading,
+                    onSaveName = onSaveName,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
@@ -586,6 +526,7 @@ fun SportProNavGraph(
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val createdTeamId = backStackEntry?.savedStateHandle?.get<String>("createdTeamId")
                 TeamsScreen(
+                    accountDisplayName = accountName?.fullName ?: userName,
                     canCreateTeam = RoleAccess.can(roles, RoleCapability.CREATE_TEAM, isCoachApproved),
                     canJoinWithCode = RoleAccess.can(roles, RoleCapability.JOIN_WITH_CODE, isCoachApproved),
                     canRespondAsGuardian = AppRole.PARENT in roles,
@@ -600,7 +541,14 @@ fun SportProNavGraph(
             }
 
             composable(SportProRoute.Training.route) {
-                TrainingNavHost(roles = roles, isCoachApproved = isCoachApproved)
+                TrainingNavHost(roles = roles, isCoachApproved = isCoachApproved, accountDisplayName = userName)
+            }
+
+            composable(SportProRoute.PlanTraining.route) {
+                RoleGate(roles, RoleCapability.CREATE_TEAM, isCoachApproved) {
+                    TrainingNavHost(roles = roles, isCoachApproved = isCoachApproved, openCreateSession = true,
+                        accountDisplayName = userName)
+                }
             }
 
             composable(SportProRoute.CreateTeam.route) { entry ->

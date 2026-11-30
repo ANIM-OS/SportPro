@@ -1,5 +1,9 @@
 package dev.dreamteam.sportpro.ui.auth
 
+import dev.dreamteam.sportpro.ui.components.Button
+import dev.dreamteam.sportpro.ui.components.OutlinedButton
+import dev.dreamteam.sportpro.ui.components.AppButtonShape
+import dev.dreamteam.sportpro.ui.components.SportProBrandWordmark
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,8 +27,6 @@ fun RoleSelectionScreen(
     initialRoles: Set<String> = emptySet(),
     isGoogleAccount: Boolean = false,
     isLoading: Boolean = false,
-    // true al entrar desde "Roles" con la cuenta ya completa; false al terminar el registro.
-    isEditing: Boolean = false,
     // null mientras se consulta coachApprovals.
     coachApproved: Boolean? = false,
     onCancelClick: () -> Unit,
@@ -53,25 +55,11 @@ fun RoleSelectionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Sport",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Pro",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                SportProBrandWordmark(isDarkTheme = isDarkTheme)
 
                 Surface(
                     onClick = onToggleTheme,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppButtonShape,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
                 ) {
@@ -80,7 +68,7 @@ fun RoleSelectionScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isDarkTheme) "🌙 MODO OSCURO" else "☀️ MODO CLARO",
+                            text = if (isDarkTheme) "☀️ MODO CLARO" else "🌙 MODO OSCURO",
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -92,15 +80,14 @@ fun RoleSelectionScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = if (isEditing) "TUS ROLES" else "ELIGE TU ROL",
+                text = "ELIGE TU ROL",
                 color = MaterialTheme.colorScheme.onBackground,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (isEditing) "Actualiza los roles que describen tu perfil"
-                else "Último paso para completar tu cuenta",
+                text = "Último paso para completar tu cuenta",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp
             )
@@ -203,7 +190,7 @@ fun RoleSelectionScreen(
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
                 } else {
                     Text(
-                        text = if (isEditing) "GUARDAR CAMBIOS" else "ENTRAR A SPORT PRO",
+                        text = "ENTRAR A SPORT PRO",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
@@ -215,7 +202,7 @@ fun RoleSelectionScreen(
 
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (isEditing) "Cancelar y volver" else "Cancelar y volver al inicio de sesión",
+                    text = "Cancelar y volver al inicio de sesión",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     modifier = Modifier.clickable(enabled = !isLoading) { onCancelClick() }
