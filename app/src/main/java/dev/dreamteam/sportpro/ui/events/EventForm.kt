@@ -120,8 +120,7 @@ class EventFormState(initial: MatchEventRecord? = null) {
 
 /**
  * Campos del evento: tipo (de los activos del catálogo del equipo), minuto, equipo (nuestro / rival),
- * jugador convocado, datos extra del tipo y observaciones. Los obligatorios del tipo llevan "*";
- * todavía no se exigen (parte 3).
+ * jugador convocado, datos extra del tipo y observaciones. Los obligatorios llevan "*".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -148,16 +147,18 @@ fun EventFormFields(state: EventFormState, types: List<EventType>, ctx: MatchEve
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         Text(marked(CoreFields.TEAM))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(EventTeams.OWN to ctx.ownName.ifBlank { "Nuestro equipo" }, EventTeams.OPPONENT to ctx.opponent.ifBlank { "Rival" }, "" to "Sin especificar")
-                .forEach { (code, label) ->
+            val sides = listOf(EventTeams.OWN to ctx.ownName.ifBlank { "Nuestro equipo" },
+                EventTeams.OPPONENT to ctx.opponent.ifBlank { "Rival" })
+            val options = if (MatchEvents.isTeamRequired(type)) sides else sides + ("" to "Sin especificar")
+            options.forEach { (code, label) ->
                     FilterChip(selected = state.team == code, label = { Text(label) }, onClick = {
                         state.team = code
                         if (code != EventTeams.OWN) state.playerId = ""
                     })
                 }
         }
-        if (state.typeId == MatchEvents.GOAL_TYPE && state.team.isBlank())
-            Text("Elige el equipo: un gol sin equipo no cuenta en el marcador.", color = MaterialTheme.colorScheme.error)
+        if (MatchEvents.isTeamRequired(type) && state.team !in listOf(EventTeams.OWN, EventTeams.OPPONENT))
+            Text("Selecciona Nuestro equipo o Rival para este evento.", color = MaterialTheme.colorScheme.error)
         PlayerPicker(marked(CoreFields.PLAYER), state.playerId, players, enabled = state.team == EventTeams.OWN) { state.playerId = it }
         if (state.team != EventTeams.OWN) Text("El jugador se elige entre los convocados de ${ctx.ownName.ifBlank { "nuestro equipo" }}.",
             style = MaterialTheme.typography.bodySmall)
