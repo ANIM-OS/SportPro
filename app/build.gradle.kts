@@ -45,6 +45,8 @@ dependencies {
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.messaging)
     implementation("com.google.firebase:firebase-storage")
+    // US-23: Firebase AI Logic (Gemini Developer API, plan Spark); la clave la guarda Firebase.
+    implementation("com.google.firebase:firebase-ai")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.credentials:credentials:1.6.0")

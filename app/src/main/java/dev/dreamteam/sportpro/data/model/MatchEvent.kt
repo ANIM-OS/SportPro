@@ -123,9 +123,12 @@ object MatchEvents {
         (event.typeId == PENALTY_TYPE && event.extraFields["resultado"] == PENALTY_GOAL) ||
         (event.countsAsGoal && event.typeId.startsWith(EventCatalogRules.CUSTOM_PREFIX)))
 
+    /** Eventos que suman al marcador (misma regla para LIVE, estadísticas y los hechos del resumen, US-23). */
+    fun goalEvents(events: List<MatchEventRecord>): List<MatchEventRecord> = events.filter(::isGoal)
+
     /** Marcador: goles válidos (no anulados) en su versión actual, por OWN/OPPONENT. Sin equipo no cuentan. */
     fun score(events: List<MatchEventRecord>): MatchScore {
-        val goals = events.filter(::isGoal)
+        val goals = goalEvents(events)
         return MatchScore(goals.count { it.team == EventTeams.OWN }, goals.count { it.team == EventTeams.OPPONENT },
             goals.count { it.team != EventTeams.OWN && it.team != EventTeams.OPPONENT })
     }

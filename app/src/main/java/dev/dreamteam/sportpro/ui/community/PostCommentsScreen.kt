@@ -37,7 +37,7 @@ private fun date19(timestamp: com.google.firebase.Timestamp?): String =
  * bloquea: aparece "Pendiente de sincronizar". Solo colores del tema.
  */
 @Composable
-fun PostCommentsScreen(postId: String, canComment: Boolean, onBack: () -> Unit) {
+fun PostCommentsScreen(postId: String, canComment: Boolean, onBack: () -> Unit, blocked: Boolean = false) {
     val repo = remember { CommunityRepository() }
     val moderation = remember { ModerationRepository() }
     val viewerId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -53,6 +53,11 @@ fun PostCommentsScreen(postId: String, canComment: Boolean, onBack: () -> Unit) 
     var reportId by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var canModerate by remember { mutableStateOf(false) }
+    // US-21: comentario que se va a ocultar o restaurar (se pide el motivo).
+    var moderateComment by remember { mutableStateOf<CommunityRepository.PostComment?>(null) }
+    // US-21: "Bloquear al autor" (solo admin) en la publicación y en cada comentario.
+    val adminBlock = rememberAdminBlockState()
+    val onBlockResult: (String?, String?) -> Unit = { n, e -> notice = n; error = e }
 
     // Se obtiene desde las consultas de Comunidad (que ya incluyen las propias ocultas del autor).
     DisposableEffect(postId) {
@@ -115,6 +120,7 @@ fun PostCommentsScreen(postId: String, canComment: Boolean, onBack: () -> Unit) 
                                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Text(visiblePost.content, color = MaterialTheme.colorScheme.onSurface)
+                                BlockAuthorButton(adminBlock, visiblePost.authorId, visiblePost.authorName, onResult = onBlockResult)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (interact) {
                                         OutlinedButton(onClick = {
@@ -169,12 +175,9 @@ fun PostCommentsScreen(postId: String, canComment: Boolean, onBack: () -> Unit) 
                                 // resto se restaura desde Moderación → Ocultos).
                                 if (canModerate && !comment.pending) TextButton(onClick = {
                                     error = null
-                                    val hide = !comment.moderated
-                                    moderation.setHidden(postId, comment.id, hide,
-                                        onSaved = { notice = if (hide) "Comentario ocultado" else "Comentario restaurado" },
-                                        onSynced = { },
-                                        onError = { error = it })
+                                    moderateComment = comment
                                 }) { Text(if (comment.moderated) "Restaurar comentario" else "Ocultar comentario", fontSize = 11.sp) }
+                                BlockAuthorButton(adminBlock, comment.authorId, comment.authorName, onResult = onBlockResult)
                             }
                         }
                     }
@@ -196,13 +199,30 @@ fun PostCommentsScreen(postId: String, canComment: Boolean, onBack: () -> Unit) 
                     }
                 } else {
                     Text(
-                        if (!canComment) "Solo lectura: tu rol puede ver los comentarios, pero no comentar ni reaccionar."
+                        if (blocked) dev.dreamteam.sportpro.data.model.ModerationRules.BLOCKED_MESSAGE
+                        else if (!canComment) "Solo lectura: tu rol puede ver los comentarios, pero no comentar ni reaccionar."
                         else "Esta publicación ya no admite comentarios ni reacciones.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+
+    moderateComment?.let { comment ->
+        val hide = !comment.moderated
+        ModerationReasonDialog(title = if (hide) "Ocultar comentario" else "Restaurar comentario",
+            confirmLabel = if (hide) "OCULTAR" else "RESTAURAR",
+            onConfirm = { reason ->
+                moderateComment = null
+                // US-21: queda en moderationActions con el motivo, quién y cuándo.
+                moderation.setHidden(dev.dreamteam.sportpro.data.model.ModerationTarget(postId, comment.id, authorId = comment.authorId),
+                    hide, reason,
+                    onSaved = { notice = if (hide) "Comentario ocultado" else "Comentario restaurado" },
+                    onSynced = { },
+                    onError = { error = it })
+            },
+            onDismiss = { moderateComment = null })
     }
 
     reportId?.let { id ->

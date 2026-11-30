@@ -41,7 +41,10 @@ class MatchCleanup(
                         // Eventos y su historial (US-13/14, D2): solo existen en partidos ya iniciados, así que
                         // en la práctica solo los borra la eliminación del equipo (cancelar es solo para futuros).
                         dev.dreamteam.sportpro.data.repository.FirestoreMatchEventStore.deleteMatchEvents(firestore, fixture.id, {
-                            fixture.delete().addOnSuccessListener { done() }.addOnFailureListener(failed)
+                            // US-23/24: el resumen se borra antes que el partido (las reglas lo comprueban con él).
+                            dev.dreamteam.sportpro.data.repository.MatchSummaryRepository.deleteForMatch(firestore, fixture.id, {
+                                fixture.delete().addOnSuccessListener { done() }.addOnFailureListener(failed)
+                            }, failed)
                         }, failed)
                     } else {
                         val responses = snapshot.documents.map { selection ->

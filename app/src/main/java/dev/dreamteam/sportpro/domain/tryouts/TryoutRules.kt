@@ -1,6 +1,7 @@
 package dev.dreamteam.sportpro.domain.tryouts
 
 import dev.dreamteam.sportpro.data.model.TRYOUT_CANCELLED
+import dev.dreamteam.sportpro.data.model.TRYOUT_HIDDEN
 import dev.dreamteam.sportpro.data.model.TryoutNotice
 import java.text.Normalizer
 import java.time.Instant
@@ -13,7 +14,7 @@ const val TRYOUT_TITLE_MAX = 100
 const val TRYOUT_DESCRIPTION_MAX = 2000
 const val TRYOUT_LOCATION_MAX = 120
 
-enum class TryoutState { VIGENTE, VENCIDO, CANCELADO }
+enum class TryoutState { VIGENTE, VENCIDO, CANCELADO, OCULTO }
 
 /** US-20: las fechas de los avisos se guardan y se muestran en hora de Lima, sin depender del celular. */
 val TRYOUT_ZONE: ZoneId = ZoneId.of("America/Lima")
@@ -35,6 +36,7 @@ fun TryoutNotice.canCancel(viewerId: String?, isModerator: Boolean, nowMillis: L
  */
 fun TryoutNotice.state(nowMillis: Long): TryoutState = when {
     status == TRYOUT_CANCELLED -> TryoutState.CANCELADO
+    status == TRYOUT_HIDDEN -> TryoutState.OCULTO
     deadlineMillis != null && nowMillis > deadlineMillis -> TryoutState.VENCIDO
     else -> TryoutState.VIGENTE
 }

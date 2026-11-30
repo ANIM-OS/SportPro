@@ -350,6 +350,22 @@ service cloud.firestore {
     // =========================
     // US-18: COMUNIDAD
     // =========================
+    // US-21: un usuario bloqueado por el admin (blockedUsers/{uid}) no crea publicaciones, comentarios,
+    // likes, reportes ni avisos de prueba. 1 lectura.
+    function notBlocked() {
+      return !exists(/databases/$(database)/documents/blockedUsers/$(request.auth.uid));
+    }
+    // US-21: moderador (moderators/{uid}) o admin. 2 lecturas.
+    function isCommunityModerator() {
+      return request.auth != null
+        && (isAdmin() || exists(/databases/$(database)/documents/moderators/$(request.auth.uid)));
+    }
+    // US-21: mismo criterio que comentar (US-19) para reportar avisos de prueba: JUGADOR o ENTRENADOR aprobado.
+    function canEngageAnywhere() {
+      return request.auth != null
+        && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['JUGADOR'])
+          || isApprovedCoach());
+    }
     // Nombre visible del autor: "nombre apellido" de su users/{uid} (mismo cálculo que coachDisplayName,
     // US-07) o "Usuario SportPro" si no lo tiene o pasa de 80. Nunca se deriva del correo.
     function profileDisplayName() {
@@ -397,6 +413,9 @@ service cloud.firestore {
         && exists(
           /databases/$(database)/documents/users/$(request.auth.uid)
         )
+
+        // US-21: un usuario bloqueado no publica (+1 lectura)
+        && notBlocked()
 
         // Solo jugador o entrenador pueden publicar actualmente
         && get(
@@ -462,7 +481,7 @@ service cloud.firestore {
 
         // US-18: TODOS sin teamId; EQUIPO/ACADEMIA con un teams existente del mismo tipo del que el autor
         // es dueño o miembro (ACADEMIA: también miembro de un equipo vinculado con academyAccess).
-        // Peor caso (ACADEMIA): users, coachApprovals, teams, membresía, academyAccess y teams = 6.
+        // Peor caso (ACADEMIA): users, coachApprovals, teams, membresía, academyAccess, teams y blockedUsers = 7.
         && (request.resource.data.visibility == 'TODOS'
           ? !request.resource.data.keys().hasAny(['teamId'])
           : (request.resource.data.teamId is string
@@ -510,10 +529,10 @@ service cloud.firestore {
       }
 
       // US-21: reportar una publicación ajena, activa, no ocultada y visible. Peor caso (ACADEMIA): post,
-      // teams (academia), academyAccess, teams (equipo), membresía, users y coachApprovals = 7.
+      // teams (academia), academyAccess, teams (equipo), membresía, users, coachApprovals y blockedUsers = 8.
       match /reports/{reporterId} {
         allow read: if canModerateCommunity();
-        allow create: if canInteractWithPost() && canEngageCommunity()
+        allow create: if canInteractWithPost() && canEngageCommunity() && notBlocked()
           && reporterId == request.auth.uid
           && get(/databases/$(database)/documents/communityPosts/$(postId)).data.authorId != request.auth.uid
           && validReport('POST')
@@ -567,9 +586,9 @@ service cloud.firestore {
         allow list: if canReadPostContent()
           && (resource.data.moderated == false || resource.data.authorId == request.auth.uid || canModerateCommunity());
 
-        // Peor caso (ACADEMIA): post, teams (academia), academyAccess, teams (equipo), membresía, users
-        // y coachApprovals = 7 documentos (límite 10).
-        allow create: if canInteractWithPost() && canEngageCommunity()
+        // Peor caso (ACADEMIA): post, teams (academia), academyAccess, teams (equipo), membresía, users,
+        // coachApprovals y blockedUsers = 8 documentos (límite 10).
+        allow create: if canInteractWithPost() && canEngageCommunity() && notBlocked()
           && request.resource.data.keys().hasAll([
             'authorId', 'authorName', 'text', 'createdAt', 'moderated'
           ])
@@ -592,8 +611,8 @@ service cloud.firestore {
         match /reports/{reporterId} {
           // Los reportes NO se muestran públicamente.
           allow read: if canModerateCommunity();
-          // Peor caso: los 7 de comentar + el comentario = 8 documentos.
-          allow create: if canInteractWithPost() && canEngageCommunity()
+          // Peor caso: los 8 de comentar + el comentario = 9 documentos.
+          allow create: if canInteractWithPost() && canEngageCommunity() && notBlocked()
             && reporterId == request.auth.uid
             && exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId))
             && get(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)).data.moderated == false
@@ -607,7 +626,8 @@ service cloud.firestore {
 
       match /likes/{userId} {
         allow read: if canReadPostContent();
-        allow create: if canInteractWithPost() && canEngageCommunity()
+        // US-21: un bloqueado no da "Me gusta" (peor caso 8); quitarlo sí puede.
+        allow create: if canInteractWithPost() && canEngageCommunity() && notBlocked()
           && userId == request.auth.uid
           && request.resource.data.keys().hasAll(['userId', 'createdAt'])
           && request.resource.data.keys().hasOnly(['userId', 'createdAt'])
@@ -649,6 +669,52 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // US-21: registro inmutable de acciones de moderación (ocultar, restaurar, marcar revisado, bloquear y
+    // desbloquear): quién (actorId), cuándo (createdAt == request.time), el motivo y la acción. Solo lo crean
+    // moderador o admin (bloquear/desbloquear: solo admin); nadie lo edita ni lo borra. Lecturas: 2.
+    match /moderationActions/{actionId} {
+      allow read: if isCommunityModerator();
+      allow create: if isCommunityModerator()
+        && request.resource.data.keys().hasAll(['action', 'targetType', 'targetPath', 'reason', 'actorId', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['action', 'targetType', 'targetPath', 'targetUserId', 'reason', 'reportCount', 'actorId', 'createdAt'])
+        && request.resource.data.action in ['HIDE', 'RESTORE', 'REVIEW', 'BLOCK', 'UNBLOCK']
+        && request.resource.data.targetType in ['POST', 'COMMENT', 'TRYOUT', 'USER']
+        && request.resource.data.targetPath is string
+        && request.resource.data.targetPath.size() > 0 && request.resource.data.targetPath.size() <= 300
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 500
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && (!request.resource.data.keys().hasAny(['targetUserId'])
+          || (request.resource.data.targetUserId is string && request.resource.data.targetUserId.size() > 0))
+        && (!request.resource.data.keys().hasAny(['reportCount'])
+          || (request.resource.data.reportCount is int && request.resource.data.reportCount >= 1))
+        && ((request.resource.data.action in ['BLOCK', 'UNBLOCK']) == (request.resource.data.targetType == 'USER'))
+        && (!(request.resource.data.action in ['BLOCK', 'UNBLOCK'])
+          || (isAdmin() && request.resource.data.keys().hasAny(['targetUserId'])));
+      allow update, delete: if false;
+    }
+
+    // US-21: usuarios bloqueados para publicar, comentar, reaccionar, reportar y publicar avisos. Solo el admin
+    // bloquea (crea) y desbloquea (borra); el propio usuario lee el suyo para ver el aviso en la app.
+    match /blockedUsers/{userId} {
+      allow get: if request.auth != null && (request.auth.uid == userId || isCommunityModerator());
+      allow list: if isCommunityModerator();
+      allow create: if isAdmin()
+        && userId != request.auth.uid
+        && request.resource.data.keys().hasAll(['userId', 'reason', 'blockedBy', 'blockedAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'userName', 'reason', 'blockedBy', 'blockedAt'])
+        && request.resource.data.userId == userId
+        && (!request.resource.data.keys().hasAny(['userName'])
+          || (request.resource.data.userName is string && request.resource.data.userName.size() <= 80))
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 500
+        && request.resource.data.blockedBy == request.auth.uid
+        && request.resource.data.blockedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
     // =========================
     // ADMINISTRADORES Y APROBACIÓN DE ENTRENADORES (se gestionan desde la consola)
     // =========================
@@ -678,7 +744,8 @@ service cloud.firestore {
         || canModerateTryouts()
       );
 
-      allow create: if isApprovedCoach()
+      // US-21: un usuario bloqueado no publica avisos (users, coachApprovals y blockedUsers = 3 lecturas).
+      allow create: if isApprovedCoach() && notBlocked()
         && request.resource.data.keys().hasAll([
           'authorId', 'authorName', 'title', 'description', 'status', 'createdAt'
         ])
@@ -732,7 +799,44 @@ service cloud.firestore {
         && request.resource.data.cancelledAt == request.time
         && request.resource.data.cancelledBy == request.auth.uid;
 
+      // US-21: el moderador o el admin ocultan (ACTIVE → HIDDEN) o restauran (HIDDEN → ACTIVE) un aviso; no se
+      // borra. Oculto, solo lo leen su autor, el admin y los moderadores (como los cancelados). Lecturas: 2.
+      allow update: if request.auth != null && canModerateTryouts()
+        && ((resource.data.status == 'ACTIVE' && request.resource.data.status == 'HIDDEN')
+          || (resource.data.status == 'HIDDEN' && request.resource.data.status == 'ACTIVE'))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'moderatedBy', 'moderatedAt'])
+        && request.resource.data.moderatedBy == request.auth.uid
+        && request.resource.data.moderatedAt == request.time;
+
       allow delete: if false;
+
+      // US-21: reportar un aviso ajeno y vigente (ACTIVE), con motivo; un reporte por usuario (ID = uid).
+      // Lecturas: aviso, users, coachApprovals y blockedUsers = 4.
+      match /reports/{reporterId} {
+        allow read: if canModerateTryouts();
+        allow create: if request.auth != null && canEngageAnywhere() && notBlocked()
+          && reporterId == request.auth.uid
+          && get(/databases/$(database)/documents/tryoutNotices/$(noticeId)).data.status == 'ACTIVE'
+          && get(/databases/$(database)/documents/tryoutNotices/$(noticeId)).data.authorId != request.auth.uid
+          && request.resource.data.keys().hasAll(['targetType', 'noticeId', 'reporterId', 'reporterName', 'reason', 'status', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['targetType', 'noticeId', 'reporterId', 'reporterName', 'reason', 'status', 'createdAt'])
+          && request.resource.data.targetType == 'TRYOUT'
+          && request.resource.data.noticeId == noticeId
+          && request.resource.data.reporterId == request.auth.uid
+          && request.resource.data.reporterName == profileDisplayName()
+          && request.resource.data.reason is string
+          && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 500
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.createdAt == request.time;
+        // "Marcar como revisado" (PENDING → REVIEWED), solo moderador o admin.
+        allow update: if request.auth != null && canModerateTryouts()
+          && resource.data.status == 'PENDING'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt'])
+          && request.resource.data.status == 'REVIEWED'
+          && request.resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.reviewedAt == request.time;
+        allow delete: if false;
+      }
     }
 
     // =========================
@@ -1389,6 +1493,74 @@ service cloud.firestore {
       // Solo el propio jugador escribe sus datos sensibles.
       allow create, update: if request.auth != null && request.auth.uid == playerId && validPrivateProfile();
       allow delete: if false;
+    }
+
+
+    // =========================
+    // US-23/24: RESUMEN DEL PARTIDO CON IA (matchSummaries/{matchId})
+    // =========================
+    // Los hechos los calcula la app; aquí se guarda la narración: aiDraft (texto de la IA, no se edita)
+    // y text (revisado). Solo la entrenadora dueña aprobada crea y edita, en DRAFT; APPROVED ya no cambia.
+    // Leen la dueña del equipo y el admin. Peor caso: 5 documentos (users, coachApprovals, teams,
+    // matchFixtures y admins).
+    function summaryFixtureOwner(matchId) {
+      return get(/databases/$(database)/documents/matchFixtures/$(matchId)).data.ownerId == request.auth.uid;
+    }
+
+    match /matchSummaries/{matchId} {
+      function validSummaryText(t) {
+        return t is string && t.size() > 0 && t.size() <= 4000;
+      }
+
+      // resource == null: la dueña del partido puede ver que aún no hay resumen.
+      allow read: if request.auth != null && (
+        (resource == null ? summaryFixtureOwner(matchId) : ownsCallupTeam(resource.data.teamId))
+        || isAdmin()
+      );
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll(['teamId', 'matchId', 'aiDraft', 'text', 'status', 'model', 'generatedAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['teamId', 'matchId', 'aiDraft', 'text', 'status', 'model', 'generatedAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.matchId == matchId
+        && callupOwnsTeam(request.resource.data.teamId)
+        && get(/databases/$(database)/documents/matchFixtures/$(matchId)).data.teamId == request.resource.data.teamId
+        && summaryFixtureOwner(matchId)
+        && get(/databases/$(database)/documents/matchFixtures/$(matchId)).data.kickoff <= request.time
+        && request.resource.data.status == 'DRAFT'
+        && validSummaryText(request.resource.data.aiDraft)
+        && request.resource.data.text == request.resource.data.aiDraft
+        && request.resource.data.model is string && request.resource.data.model.size() <= 80
+        && request.resource.data.generatedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      // En DRAFT: editar el texto, volver a generar (aiDraft solo cambia junto con generatedAt y con
+      // text == aiDraft) o aprobar (approvedBy/approvedAt de quien aprueba y en este instante).
+      allow update: if request.auth != null
+        && resource.data.status == 'DRAFT'
+        && callupOwnsTeam(resource.data.teamId)
+        && validSummaryText(request.resource.data.text)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedBy', 'updatedAt'])
+            && request.resource.data.status == 'DRAFT')
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aiDraft', 'text', 'model', 'generatedAt', 'updatedBy', 'updatedAt'])
+            && request.resource.data.status == 'DRAFT'
+            && validSummaryText(request.resource.data.aiDraft)
+            && request.resource.data.text == request.resource.data.aiDraft
+            && request.resource.data.model is string && request.resource.data.model.size() <= 80
+            && request.resource.data.generatedAt == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'status', 'approvedBy', 'approvedAt', 'updatedBy', 'updatedAt'])
+            && request.resource.data.status == 'APPROVED'
+            && request.resource.data.approvedBy == request.auth.uid
+            && request.resource.data.approvedAt == request.time)
+        );
+
+      // Solo para la cascada al eliminar el equipo (US-03) o cancelar un partido futuro (US-09); la app
+      // nunca borra un resumen suelto. Borrar uno que no existe lo puede la dueña del partido.
+      allow delete: if request.auth != null
+        && (resource == null ? summaryFixtureOwner(matchId) : ownsCallupTeam(resource.data.teamId));
     }
 
 
