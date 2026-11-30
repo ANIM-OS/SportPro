@@ -189,10 +189,12 @@ object MatchEvents {
      */
     fun missingRequired(type: EventType, minute: String, team: String, playerId: String, notes: String,
         extras: Map<String, String>): List<String> {
-        val core = type.requiredCore.filter { field ->
+        val requiredCore = if (requiresSide(type.id, type.countsAsGoal))
+            (type.requiredCore + CoreFields.TEAM).distinct() else type.requiredCore
+        val core = requiredCore.filter { field ->
             when (field) {
                 CoreFields.MINUTE -> minute.isBlank()
-                CoreFields.TEAM -> team.isBlank()
+                CoreFields.TEAM -> team !in listOf(EventTeams.OWN, EventTeams.OPPONENT)
                 CoreFields.PLAYER -> playerId.isBlank() || team != EventTeams.OWN
                 CoreFields.NOTES -> notes.isBlank()
                 else -> false
@@ -210,14 +212,23 @@ object MatchEvents {
     fun validateEvent(type: EventType?, typeId: String, minute: String, team: String, playerId: String, notes: String,
         extras: Map<String, String>): String? {
         validate(typeId, minute, extras)?.let { return it }
-        val missing = type?.let { missingRequired(it, minute, team, playerId, notes, extras) }.orEmpty()
+        if (team.isNotBlank() && team !in listOf(EventTeams.OWN, EventTeams.OPPONENT))
+            return "Selecciona un equipo válido."
+        val effectiveType = type ?: EventType(typeId, typeId)
+        val missing = missingRequired(effectiveType, minute, team, playerId, notes, extras)
         return if (missing.isEmpty()) null
-        else "Faltan datos obligatorios de «${type!!.name}»: ${missing.joinToString(", ")}."
+        else "Faltan datos obligatorios de «${effectiveType.name}»: ${missing.joinToString(", ")}."
     }
 
-    /** Si el tipo exige Jugador, el equipo también es obligatorio (el jugador solo existe en el propio). */
+    /** Los nueve tipos base y los tipos propios que cuentan como gol necesitan un lado. */
+    fun requiresSide(typeId: String, countsAsGoal: Boolean = false): Boolean =
+        typeId in EventCatalogRules.BASE_IDS ||
+            (typeId.startsWith(EventCatalogRules.CUSTOM_PREFIX) && countsAsGoal)
+
+    /** También es obligatorio si el catálogo exige Equipo o Jugador. */
     fun isTeamRequired(type: EventType?): Boolean =
-        type != null && (CoreFields.TEAM in type.requiredCore || CoreFields.PLAYER in type.requiredCore)
+        type != null && (requiresSide(type.id, type.countsAsGoal) ||
+            CoreFields.TEAM in type.requiredCore || CoreFields.PLAYER in type.requiredCore)
 
     /** Equipo al elegir un tipo: si exige Jugador se pone el propio para activar el selector de jugador. */
     fun teamForType(type: EventType?, currentTeam: String): String =
