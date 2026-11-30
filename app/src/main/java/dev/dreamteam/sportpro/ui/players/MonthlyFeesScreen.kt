@@ -124,13 +124,15 @@ fun MonthlyFeesScreen(
                         uiState.rosterLoading -> item { LoadingBox() }
                         uiState.roster.isEmpty() -> item { EmptyState("Este equipo aún no tiene jugadores.") }
                         else -> items(uiState.roster, key = { it.userId }) { member ->
-                            FeeRow(
-                                member = member,
-                                fee = uiState.fees[member.userId],
-                                busy = member.userId in uiState.busyPlayerIds,
-                                onRegister = { status -> viewModel.register(member, amount, status) },
-                                onToggle = viewModel::toggleStatus
-                            )
+                            Box(modifier = Modifier.animateItem()) {
+                                FeeRow(
+                                    member = member,
+                                    fee = uiState.fees[member.userId],
+                                    busy = member.userId in uiState.busyPlayerIds,
+                                    onRegister = { status -> viewModel.register(member, amount, status) },
+                                    onToggle = viewModel::toggleStatus
+                                )
+                            }
                         }
                     }
                 }

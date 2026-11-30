@@ -1,6 +1,7 @@
 package dev.dreamteam.sportpro.ui.training
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -208,7 +209,9 @@ private fun ReadOnlySessionsContent(
                         }
                     }
                     items(uiState.visibleSessions, key = { it.id }) { session ->
-                        SessionCard(session = session, onClick = { onOpenSession(session.id) })
+                        Box(modifier = Modifier.animateItem()) {
+                            SessionCard(session = session, onClick = { onOpenSession(session.id) })
+                        }
                     }
                 }
             }

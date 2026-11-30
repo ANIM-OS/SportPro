@@ -62,14 +62,16 @@ fun PlayersScreen(
                                 EmptyState("Este equipo aún no tiene jugadores. Invítalos desde la gestión del equipo.")
                             }
                             else -> items(uiState.roster, key = { "roster-${it.userId}" }) { member ->
-                                PlayerRow(
-                                    name = member.playerName,
-                                    detail = listOfNotNull(
-                                        member.category.ifBlank { null },
-                                        member.jerseyNumber?.let { "#$it" }
-                                    ).joinToString(" · "),
-                                    onClick = { onOpenPlayer(member.userId, member.playerName, uiState.selectedTeamId) }
-                                )
+                                Box(modifier = Modifier.animateItem()) {
+                                    PlayerRow(
+                                        name = member.playerName,
+                                        detail = listOfNotNull(
+                                            member.category.ifBlank { null },
+                                            member.jerseyNumber?.let { "#$it" }
+                                        ).joinToString(" · "),
+                                        onClick = { onOpenPlayer(member.userId, member.playerName, uiState.selectedTeamId) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -113,11 +115,13 @@ fun PlayersScreen(
                             )
                         }
                         else -> items(uiState.linkedPlayers, key = { "linked-${it.id}" }) { link ->
-                            PlayerRow(
-                                name = link.playerName.ifBlank { "Jugador" },
-                                detail = "Jugador a tu cargo",
-                                onClick = { onOpenPlayer(link.playerId, link.playerName, null) }
-                            )
+                            Box(modifier = Modifier.animateItem()) {
+                                PlayerRow(
+                                    name = link.playerName.ifBlank { "Jugador" },
+                                    detail = "Jugador a tu cargo",
+                                    onClick = { onOpenPlayer(link.playerId, link.playerName, null) }
+                                )
+                            }
                         }
                     }
                 }

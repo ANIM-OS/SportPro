@@ -1,6 +1,11 @@
 package dev.dreamteam.sportpro.ui.training
 
 import android.net.Uri
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -96,7 +101,15 @@ fun TrainingNavHost(roles: Set<AppRole>, isCoachApproved: Boolean, openCreateSes
     // Otra persona viendo el historial de un jugador: el entrenador solo lee lo que él registró.
     fun viewsAsCoach(playerId: String) = playerId != uid && isCoach
 
-    NavHost(navController = navController, startDestination = TrainingRoutes.HUB) {
+    // Las pantallas entran desde la derecha y al volver salen hacia la derecha.
+    NavHost(
+        navController = navController,
+        startDestination = TrainingRoutes.HUB,
+        enterTransition = { fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 4 } },
+        exitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(300)) { -it / 8 } },
+        popEnterTransition = { fadeIn(tween(300)) + slideInHorizontally(tween(300)) { -it / 8 } },
+        popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(300)) { it / 4 } }
+    ) {
         composable(TrainingRoutes.HUB) {
             TrainingHub(
                 isCoach = isCoach,

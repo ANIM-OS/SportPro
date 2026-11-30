@@ -1,6 +1,17 @@
 package dev.dreamteam.sportpro.ui.training
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,9 +22,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,9 +101,19 @@ fun InfoCard(
     val shape = RoundedCornerShape(12.dp)
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
     if (onClick != null) {
+        // Al presionar, la tarjeta se encoge un poco y vuelve con suavidad.
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(targetValue = if (pressed) 0.97f else 1f, label = "cardPress")
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            interactionSource = interactionSource,
             shape = shape,
             color = MaterialTheme.colorScheme.surface,
             border = border
@@ -103,6 +131,20 @@ fun InfoCard(
 /** Tarjeta de acceso a un módulo de entrenamiento. */
 @Composable
 fun ModuleCard(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
+    // Entra deslizándose solo la primera vez; al volver atrás ya está en su sitio.
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val visibleState = remember { MutableTransitionState(shown).apply { targetState = true } }
+    LaunchedEffect(Unit) { shown = true }
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 3 }
+    ) {
+        ModuleCardContent(title, description, icon, onClick)
+    }
+}
+
+@Composable
+private fun ModuleCardContent(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
     InfoCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -166,10 +208,15 @@ fun SportTextField(
 
 @Composable
 fun StatusPill(text: String, color: Color) {
-    Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = 0.15f)) {
+    val animatedColor by animateColorAsState(targetValue = color, animationSpec = tween(300), label = "statusColor")
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = animatedColor.copy(alpha = 0.15f),
+        modifier = Modifier.animateContentSize()
+    ) {
         Text(
             text = text,
-            color = color,
+            color = animatedColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -193,11 +240,14 @@ fun feeColor(status: FeeStatus): Color = when (status) {
 
 @Composable
 fun MessageText(text: String, isError: Boolean = true) {
-    Text(
-        text = text,
-        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-        fontSize = 13.sp
-    )
+    val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
+    AnimatedVisibility(visibleState = visibleState, enter = fadeIn(tween(250)) + expandVertically(tween(250))) {
+        Text(
+            text = text,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            fontSize = 13.sp
+        )
+    }
 }
 
 @Composable

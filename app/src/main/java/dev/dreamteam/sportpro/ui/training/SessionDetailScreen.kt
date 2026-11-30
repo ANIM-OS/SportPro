@@ -119,19 +119,23 @@ fun SessionDetailScreen(
                                 EmptyState("No hay jugadores en ${categoryLabel(session.category).lowercase()} de este equipo.")
                             }
                             else -> items(uiState.roster, key = { it.userId }) { member ->
-                                AttendanceRow(
-                                    member = member,
-                                    record = uiState.attendance[member.userId],
-                                    saving = member.userId in uiState.savingPlayerIds,
-                                    enabled = uiState.canMark,
-                                    onMark = { status -> viewModel.mark(member, status) },
-                                    onOpenHistory = { onOpenPlayerHistory(member.userId) }
-                                )
+                                Box(modifier = Modifier.animateItem()) {
+                                    AttendanceRow(
+                                        member = member,
+                                        record = uiState.attendance[member.userId],
+                                        saving = member.userId in uiState.savingPlayerIds,
+                                        enabled = uiState.canMark,
+                                        onMark = { status -> viewModel.mark(member, status) },
+                                        onOpenHistory = { onOpenPlayerHistory(member.userId) }
+                                    )
+                                }
                             }
                         }
                         // Jugadores con marca en esta sesión que ya salieron del equipo: solo lectura.
                         items(uiState.formerMemberRecords, key = { "former_${it.id}" }) { record ->
-                            ReadOnlyAttendanceRow(record, note = "Ya no está en el equipo")
+                            Box(modifier = Modifier.animateItem()) {
+                                ReadOnlyAttendanceRow(record, note = "Ya no está en el equipo")
+                            }
                         }
                     } else if (uiState.isAdminView) {
                         item {
@@ -149,7 +153,9 @@ fun SessionDetailScreen(
                             item { EmptyState("Aún no se registró asistencia en esta sesión.") }
                         } else {
                             items(uiState.adminRecords, key = { "admin_${it.id}" }) { record ->
-                                ReadOnlyAttendanceRow(record, note = if (record.wasCorrected) "Corregido" else null)
+                                Box(modifier = Modifier.animateItem()) {
+                                    ReadOnlyAttendanceRow(record, note = if (record.wasCorrected) "Corregido" else null)
+                                }
                             }
                         }
                     } else {

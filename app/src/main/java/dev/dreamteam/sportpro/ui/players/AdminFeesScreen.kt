@@ -175,7 +175,7 @@ fun AdminFeesScreen(
                             fontSize = 13.sp
                         )
                     }
-                    items(uiState.visibleFees, key = { it.id }) { fee -> AdminFeeRow(fee) }
+                    items(uiState.visibleFees, key = { it.id }) { fee -> Box(modifier = Modifier.animateItem()) { AdminFeeRow(fee) } }
                 }
             }
         }
