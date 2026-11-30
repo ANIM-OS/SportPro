@@ -6,6 +6,8 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.*
 import dev.dreamteam.sportpro.data.model.MatchStatus
+import dev.dreamteam.sportpro.data.model.AutomaticAnnouncements
+import dev.dreamteam.sportpro.data.repository.announcementPayload
 
 /** Shared encounter identity for Partidos, convocatorias, disponibilidad and lineups. */
 data class CallupMatch(val id: String, val teamId: String, val category: String, val opponent: String, val kickoff: Timestamp, val responseDeadline: Timestamp = kickoff, val ownerId: String = "", val teamName: String = "",
@@ -112,6 +114,11 @@ class CallupRepository {
                 val docs = task.result.documents
                 check(docs.size <= 450) { "Demasiados destinatarios para actualizar el partido" }
                 val batch = db.batch().set(ref, data)
+                if (existing.kickoff.toDate().time != kickoff) {
+                    val notice = AutomaticAnnouncements.matchTimeChanged(opponent, kickoff)
+                    batch.set(db.collection("announcements").document(),
+                        announcementPayload(teamId, notice.type, notice.title, notice.body, uid))
+                }
                 val details = mapOf("opponent" to opponent.trim(), "category" to category, "teamName" to teamName,
                     "kickoff" to Timestamp(java.util.Date(kickoff)), "responseDeadline" to Timestamp(java.util.Date(deadline)))
                 docs.forEach { batch.update(it.reference, "encounter", details, "updatedAt", FieldValue.serverTimestamp()) }
@@ -136,6 +143,7 @@ class CallupRepository {
         if (changed.isEmpty()) return Tasks.forResult(null)
         if (callupWriteCost(selected, previouslySelected) > MAX_CALLUP_WRITE_COST)
             return Tasks.forException(IllegalArgumentException(CALLUP_WRITE_LIMIT_MESSAGE))
+        val announcementRef = db.collection("announcements").document()
         return db.runTransaction { tx ->
             val encounter = tx.get(fixtures.document(match.id))
             val team = tx.get(db.collection("teams").document(match.teamId))
@@ -190,6 +198,11 @@ class CallupRepository {
                     "playerId" to player, "selected" to (player in selected), "encounter" to details,
                     "updatedAt" to FieldValue.serverTimestamp()))
             }
+            val notice = AutomaticAnnouncements.callup(
+                encounter.getString("opponent").orEmpty(),
+                requireNotNull(encounter.getTimestamp("kickoff")).toDate().time
+            )
+            tx.set(announcementRef, announcementPayload(match.teamId, notice.type, notice.title, notice.body, actor))
             null
         }
     }

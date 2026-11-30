@@ -14,7 +14,7 @@ const require = createRequire(new URL('../rules/package.json', import.meta.url))
 const { initializeApp } = require('firebase/app');
 const { getAuth, connectAuthEmulator, signInWithEmailAndPassword } = require('firebase/auth');
 const { getFirestore, connectFirestoreEmulator, doc, collection, collectionGroup, query, where, setDoc, addDoc, getDoc, getDocs,
-  updateDoc, deleteDoc, onSnapshot, serverTimestamp, Timestamp } = require('firebase/firestore');
+  updateDoc, deleteDoc, onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction } = require('firebase/firestore');
 
 const project = 'demo-sportpro';
 const root = `http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents`;
@@ -79,6 +79,8 @@ const announcement = (u, teamId, extra = {}) => ({ teamId, type: 'CONVOCATORIA',
 const create = (u, teamId, extra = {}) => addDoc(A(u), announcement(u, teamId, extra));
 const access = (u, teamId, playerId, id = `${teamId}_${u.uid}`) => setDoc(doc(u.db, 'announcementGuardians', id), { teamId, playerId, updatedAt: serverTimestamp() });
 const seen = (u, teamId, extra = {}, owner = u) => setDoc(doc(u.db, 'users', owner.uid, 'announcementReads', teamId), { lastSeenAt: serverTimestamp(), ...extra });
+const seenOne = (u, announcementId, extra = {}, owner = u) =>
+  setDoc(doc(u.db, 'users', owner.uid, 'announcementSeen', announcementId), { readAt: serverTimestamp(), ...extra });
 
 // ---------- 1. Crear ----------
 console.log('\n--- 1. Crear ---');
@@ -160,7 +162,7 @@ await checkList('tutora tras borrar su acceso', guardian, team, 'permission-deni
 console.log('\n--- 4. Marcas de visto (users/{uid}/announcementReads) ---');
 await expectOk('la jugadora guarda su marca (hora del servidor)', seen(p1, team));
 await expectOk('la jugadora lee su marca', getDoc(doc(p1.db, 'users', p1.uid, 'announcementReads', team)));
-await expectDenied('marca con la hora del celular', seen(p1, team, { lastSeenAt: Timestamp.now() }));
+await expectDenied('marca con la hora del celular', seen(p1, team, { lastSeenAt: Timestamp.fromMillis(0) }));
 await expectDenied('marca con campo extra', seen(p1, team, { count: 3 }));
 await expectOk('la dueña guarda su marca', seen(coach, team));
 await expectDenied('la jugadora no lee la marca de otra persona', getDoc(doc(p1.db, 'users', coach.uid, 'announcementReads', team)));
@@ -168,6 +170,113 @@ await expectDenied('la jugadora no escribe la marca de otra persona', seen(p1, t
 await expectDenied('el admin tampoco lee marcas ajenas', getDoc(doc(admin.db, 'users', p1.uid, 'announcementReads', team)));
 const marks = await getDocs(collection(p1.db, 'users', p1.uid, 'announcementReads')).then((s) => `${s.size} docs`, (e) => e.code);
 out('la jugadora lista sus marcas (listenReads)', marks === '1 docs', marks);
+const currentAnnouncement = (await create(coach, team, { title: 'Aviso para leer' })).id;
+await expectOk('la jugadora marca un anuncio individual al abrirlo', seenOne(p1, currentAnnouncement));
+await expectOk('la jugadora lee sus marcas individuales', getDocs(collection(p1.db, 'users', p1.uid, 'announcementSeen')));
+await expectDenied('la jugadora no marca anuncios como otra persona', seenOne(p1, currentAnnouncement, {}, coach));
+await expectDenied('marca individual con campo extra', seenOne(p1, currentAnnouncement, { count: 3 }));
+await expectDenied('marca individual con hora del celular', seenOne(p1, currentAnnouncement, { readAt: Timestamp.fromMillis(0) }));
+
+// ---------- 5. Avisos creados junto con la acción de origen ----------
+console.log('\n--- 5. Guardado atómico de acciones y avisos ---');
+const future = Timestamp.fromMillis(Date.now() + 7 * 86400_000);
+const later = Timestamp.fromMillis(Date.now() + 8 * 86400_000);
+const sessionData = {
+  teamId: team, teamName: 'Halcones', category: 'TODAS', createdBy: coach.uid,
+  date: future, durationMinutes: 60, objectives: 'Practicar pases', exercises: [],
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+};
+const trainingRef = doc(collection(coach.db, 'trainingSessions'));
+const trainingAnnouncement = doc(A(coach));
+const trainingBatch = writeBatch(coach.db);
+trainingBatch.set(trainingRef, sessionData);
+trainingBatch.set(trainingAnnouncement, announcement(coach, team, {
+  type: 'ENTRENAMIENTO', title: 'Nuevo entrenamiento', body: 'Se programó una sesión. Revisa Entrenar.'
+}));
+await expectOk('planificar entrenamiento publica su aviso en el mismo lote', trainingBatch.commit());
+const badSessionRef = doc(collection(coach.db, 'trainingSessions'));
+const badNoticeRef = doc(A(coach));
+const rejectedBatch = writeBatch(coach.db);
+rejectedBatch.set(badSessionRef, { ...sessionData, date: Timestamp.fromMillis(0) });
+rejectedBatch.set(badNoticeRef, announcement(coach, team));
+await expectDenied('sesión inválida rechaza también el aviso', rejectedBatch.commit());
+const rejectedNotice = await raw(root + '/announcements/' + badNoticeRef.id);
+const rejectedSession = await raw(root + '/trainingSessions/' + badSessionRef.id);
+out('la sesión rechazada no dejó un aviso ni una sesión', !rejectedNotice.fields && !rejectedSession.fields);
+const changedSessionNotice = doc(A(coach));
+const updateSessionBatch = writeBatch(coach.db);
+updateSessionBatch.update(trainingRef, { date: later, updatedAt: serverTimestamp() });
+updateSessionBatch.set(changedSessionNotice, announcement(coach, team, {
+  type: 'CAMBIO_HORARIO', title: 'Nuevo horario del entrenamiento', body: 'La sesión cambió de hora.'
+}));
+await expectOk('cambiar la hora de la sesión publica su aviso en el mismo lote', updateSessionBatch.commit());
+
+const matchId = 'm-' + run;
+const matchRef = doc(coach.db, 'matchFixtures', matchId);
+await seed('matchFixtures/' + matchId, {
+  teamId: team, ownerId: coach.uid, category: 'SUB-12', opponent: 'Rival',
+  kickoff: future.toDate(), responseDeadline: future.toDate(), updatedAt: new Date()
+});
+const matchNotice = doc(A(coach));
+const updateMatchBatch = writeBatch(coach.db);
+updateMatchBatch.update(matchRef, { kickoff: later, responseDeadline: later, updatedAt: serverTimestamp() });
+updateMatchBatch.set(matchNotice, announcement(coach, team, {
+  type: 'CAMBIO_HORARIO', title: 'Nuevo horario del partido', body: 'El partido cambió de hora.'
+}));
+await expectOk('cambiar la hora del partido publica su aviso en el mismo lote', updateMatchBatch.commit());
+
+const selectionRef = doc(coach.db, 'matchCallupPlayers', matchId + '_' + p1.uid);
+const callupNotice = doc(A(coach));
+await expectOk('guardar convocatoria publica su aviso en la misma transacción', runTransaction(coach.db, async (tx) => {
+  const fixture = await tx.get(matchRef);
+  await tx.get(doc(coach.db, 'teams', team));
+  await tx.get(selectionRef);
+  await tx.get(doc(coach.db, 'teamMemberships', team + '_' + p1.uid));
+  tx.set(selectionRef, {
+    matchId, teamId: team, ownerId: coach.uid, playerId: p1.uid, selected: true,
+    encounter: { opponent: 'Rival', category: 'SUB-12', teamName: 'Halcones',
+      kickoff: fixture.data().kickoff, responseDeadline: fixture.data().responseDeadline },
+    updatedAt: serverTimestamp()
+  });
+  tx.set(callupNotice, announcement(coach, team, {
+    type: 'CONVOCATORIA', title: 'Convocatoria actualizada', body: 'Revisa tu estado en Convocatorias.'
+  }));
+}));
+const bulkPlayers = Array.from({ length: 15 }, (_, i) => 'bulk-' + i + '-' + run);
+await Promise.all(bulkPlayers.map((playerId) =>
+  seed('teamMemberships/' + team + '_' + playerId, { teamId: team, userId: playerId, playerName: 'Jugador', category: 'SUB-12' })
+));
+const bulkNotice = doc(A(coach));
+await expectOk('convocatoria de 15 altas y aviso respeta los límites de reglas', runTransaction(coach.db, async (tx) => {
+  const fixture = await tx.get(matchRef);
+  await tx.get(doc(coach.db, 'teams', team));
+  for (const playerId of bulkPlayers) await tx.get(doc(coach.db, 'matchCallupPlayers', matchId + '_' + playerId));
+  for (const playerId of bulkPlayers) await tx.get(doc(coach.db, 'teamMemberships', team + '_' + playerId));
+  for (const playerId of bulkPlayers) tx.set(doc(coach.db, 'matchCallupPlayers', matchId + '_' + playerId), {
+    matchId, teamId: team, ownerId: coach.uid, playerId, selected: true,
+    encounter: { opponent: 'Rival', category: 'SUB-12', teamName: 'Halcones',
+      kickoff: fixture.data().kickoff, responseDeadline: fixture.data().responseDeadline },
+    updatedAt: serverTimestamp()
+  });
+  tx.set(bulkNotice, announcement(coach, team, {
+    type: 'CONVOCATORIA', title: 'Convocatoria actualizada', body: 'Revisa tu estado en Convocatorias.'
+  }));
+}));
+const badCallupRef = doc(coach.db, 'matchCallupPlayers', matchId + '_' + p2.uid);
+const badCallupNotice = doc(A(coach));
+await expectDenied('jugadora ajena rechaza la convocatoria y su aviso', runTransaction(coach.db, async (tx) => {
+  const fixture = await tx.get(matchRef);
+  tx.set(badCallupRef, {
+    matchId, teamId: team, ownerId: coach.uid, playerId: p2.uid, selected: true,
+    encounter: { opponent: 'Rival', category: 'SUB-12', teamName: 'Halcones',
+      kickoff: fixture.data().kickoff, responseDeadline: fixture.data().responseDeadline },
+    updatedAt: serverTimestamp()
+  });
+  tx.set(badCallupNotice, announcement(coach, team));
+}));
+const failedCallup = await raw(root + '/matchCallupPlayers/' + badCallupRef.id);
+const failedCallupNotice = await raw(root + '/announcements/' + badCallupNotice.id);
+out('la convocatoria rechazada no dejó selección ni aviso', !failedCallup.fields && !failedCallupNotice.fields);
 
 console.log(failures === 0 ? `\nUS-17 announcements client flow verified in demo-sportpro only: ${count} de ${count} OK.` : `\n${failures} de ${count} comprobaciones fallidas.`);
 process.exit(failures === 0 ? 0 : 1);

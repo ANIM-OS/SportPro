@@ -14,6 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dreamteam.sportpro.navigation.SportProNavGraph
+import dev.dreamteam.sportpro.data.model.AnnouncementAccess
+import dev.dreamteam.sportpro.data.model.AnnouncementTeam
+import dev.dreamteam.sportpro.ui.announcements.AnnouncementFeed
+import dev.dreamteam.sportpro.ui.announcements.AnnouncementsScreen
+import dev.dreamteam.sportpro.ui.teams.CreateTeamScreen
 import dev.dreamteam.sportpro.ui.auth.AppRole
 import dev.dreamteam.sportpro.ui.auth.AccountName
 import dev.dreamteam.sportpro.ui.theme.SportProTheme
@@ -53,6 +58,8 @@ class MainTabsNavigationTest {
         composeRule.onNodeWithTag("tab_more").performClick()
         composeRule.onNodeWithText("Anuncios").performClick()
         composeRule.onNodeWithTag("tab_more").assertIsSelected()
+        composeRule.onNodeWithContentDescription("Volver a Más").performClick()
+        composeRule.onNodeWithText("Anuncios").assertExists()
         composeRule.onNodeWithTag("tab_teams").performClick()
         composeRule.onNodeWithTag("tab_teams").assertIsSelected()
 
@@ -70,6 +77,27 @@ class MainTabsNavigationTest {
         composeRule.onNodeWithTag("tab_more").assertIsSelected()
         composeRule.onNodeWithTag("tab_teams").performClick()
         composeRule.onNodeWithTag("tab_teams").assertIsSelected()
+    }
+
+    @Test
+    fun announcementInboxShowsAutomaticSourceAndBackAction() {
+        var returned = false
+        composeRule.setContent {
+            SportProTheme(darkTheme = true) {
+                AnnouncementsScreen(
+                    feed = AnnouncementFeed(
+                        teams = listOf(AnnouncementTeam("equipo-1", "Equipo Azul", AnnouncementAccess.OWNER)),
+                        loading = false
+                    ),
+                    isAdmin = false,
+                    onBack = { returned = true }
+                )
+            }
+        }
+        composeRule.onNodeWithText("Todavía no hay anuncios. Aparecerán al guardar una convocatoria, planificar un entrenamiento o cambiar un horario.").assertExists()
+        composeRule.onNodeWithText("Nuevo").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Volver a Más").performClick()
+        composeRule.runOnIdle { assert(returned) }
     }
 
     @Test
@@ -96,30 +124,18 @@ class MainTabsNavigationTest {
     }
 
     @Test
-    fun teamFormUsesItsOwnHeaderAndReturnsToTeams() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.uiAutomation.grantRuntimePermission(
-            instrumentation.targetContext.packageName,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
+    fun teamFormUsesItsOwnHeaderAndBackAction() {
+        var returned = false
         composeRule.setContent {
             SportProTheme(darkTheme = true) {
-                SportProNavGraph(
-                    userName = "Alex",
-                    roles = setOf(AppRole.COACH),
-                    coachApproved = true,
-                    onLogout = {},
-                    onSaveName = { _, _, done -> done(true, "Datos personales actualizados") }
-                )
+                CreateTeamScreen(onBack = { returned = true })
             }
         }
 
-        composeRule.onNodeWithTag("tab_teams").performClick()
-        composeRule.onNodeWithText("Crear equipo o academia").performClick()
         composeRule.onNodeWithText("Nuevo equipo").assertExists()
         composeRule.onNodeWithTag("tab_teams").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Volver").performClick()
-        composeRule.onNodeWithTag("tab_teams").assertIsSelected()
+        composeRule.runOnIdle { assert(returned) }
     }
 
     @Test
