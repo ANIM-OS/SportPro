@@ -12,7 +12,7 @@ Se da de baja al dejar el equipo y al cerrar sesión. El admin no se suscribe. E
 
 ## Pasos en la consola de Firebase
 
-1. Publica primero el anuncio en SportPro (pestaña **Anuncios**).
+1. Guarda primero la convocatoria, el entrenamiento o el cambio de horario en SportPro. Comprueba que el anuncio automático aparezca en **Más → Anuncios**.
 2. Busca el `teamId` del equipo: Firestore → `teams` → ID del documento. También aparece en el campo `teamId` del anuncio.
 3. Abre Firebase Console → proyecto → **Messaging** → **Crear campaña** → **Mensajes de Firebase Notifications**.
 4. En **Título** escribe `SportPro`. En **Texto de la notificación**, la plantilla fija (abajo). No pongas imagen.

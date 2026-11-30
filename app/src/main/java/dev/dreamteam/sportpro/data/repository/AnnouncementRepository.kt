@@ -10,18 +10,21 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import dev.dreamteam.sportpro.data.model.Announcement
 import dev.dreamteam.sportpro.data.model.AnnouncementType
+import dev.dreamteam.sportpro.data.model.Announcements
 
 /**
  * US-17: anuncios internos por equipo.
  * - `announcements/{id}`: siempre se consulta con `whereEqualTo("teamId", …)`, igual que exigen las reglas.
- * - `users/{uid}/announcementReads/{teamId}`: cuándo vio el usuario los anuncios de ese equipo.
+ * - `users/{uid}/announcementSeen/{announcementId}`: lectura individual al abrir el detalle.
+ * - `users/{uid}/announcementReads/{teamId}`: marcas antiguas, que aún se consultan.
  * - `announcementGuardians/{teamId}_{uid}`: acceso del tutor (de qué jugador vinculado viene).
- * Las escrituras son set/delete simples: funcionan sin conexión y se envían al reconectar.
+ * Los avisos automáticos se escriben junto con la convocatoria, sesión o cambio de horario.
  */
 class AnnouncementRepository(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) {
     private val announcements = db.collection("announcements")
     private val uid get() = requireNotNull(FirebaseAuth.getInstance().currentUser?.uid) { "Inicia sesión" }
     private fun reads(userId: String) = db.collection("users").document(userId).collection("announcementReads")
+    private fun seen(userId: String) = db.collection("users").document(userId).collection("announcementSeen")
 
     /** Anuncios de un equipo en tiempo real (incluye los pendientes de sincronizar de este celular). */
     fun listenTeam(teamId: String, onChange: (List<Announcement>) -> Unit, onError: (String) -> Unit): ListenerRegistration =
@@ -38,18 +41,12 @@ class AnnouncementRepository(private val db: FirebaseFirestore = FirebaseFiresto
             })
         }
 
-    /** Al abrir la pestaña Anuncios: marca como vistos los equipos que se están mirando. */
-    fun markSeen(teamIds: Collection<String>) {
-        val me = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        if (teamIds.isEmpty()) return
-        val batch = db.batch()
-        teamIds.distinct().forEach { batch.set(reads(me).document(it), mapOf("lastSeenAt" to FieldValue.serverTimestamp())) }
-        batch.commit()
-    }
+    /** Cada anuncio se marca como leído únicamente cuando se abre su detalle. */
+    fun listenSeen(onChange: (Set<String>) -> Unit): ListenerRegistration =
+        seen(uid).addSnapshotListener { snapshot, _ -> onChange(snapshot?.documents.orEmpty().map { it.id }.toSet()) }
 
-    fun create(teamId: String, type: AnnouncementType, title: String, body: String): Task<Void> =
-        announcements.document().set(mapOf("teamId" to teamId, "type" to type.name, "title" to title.trim(),
-            "body" to body.trim(), "authorId" to uid, "createdAt" to FieldValue.serverTimestamp()))
+    fun markAnnouncementSeen(announcementId: String): Task<Void> =
+        seen(uid).document(announcementId).set(mapOf("readAt" to FieldValue.serverTimestamp()))
 
     fun delete(id: String): Task<Void> = announcements.document(id).delete()
 
@@ -90,6 +87,15 @@ class AnnouncementRepository(private val db: FirebaseFirestore = FirebaseFiresto
         authorId = doc.getString("authorId").orEmpty(),
         createdAtMillis = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time,
         pending = doc.metadata.hasPendingWrites()
+    )
+}
+
+/** Misma estructura para escribir el aviso junto con la acción que lo originó. */
+fun announcementPayload(teamId: String, type: AnnouncementType, title: String, body: String, authorId: String): Map<String, Any> {
+    require(Announcements.validate(type, title, body, teamId) == null) { "Aviso automático inválido" }
+    return mapOf(
+        "teamId" to teamId, "type" to type.name, "title" to title.trim(),
+        "body" to body.trim(), "authorId" to authorId, "createdAt" to FieldValue.serverTimestamp()
     )
 }
 

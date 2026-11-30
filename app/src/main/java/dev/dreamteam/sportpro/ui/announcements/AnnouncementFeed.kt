@@ -27,11 +27,12 @@ data class AnnouncementFeed(
     val teams: List<AnnouncementTeam> = emptyList(),
     val byTeam: Map<String, List<Announcement>> = emptyMap(),
     val lastSeen: Map<String, Long?> = emptyMap(),
+    val seenIds: Set<String> = emptySet(),
     val errors: Map<String, String> = emptyMap(),
     val loading: Boolean = true,
     val viewerId: String = ""
 ) {
-    val unread: Int get() = Announcements.unreadCount(teams, byTeam, lastSeen, viewerId)
+    val unread: Int get() = Announcements.unreadCount(teams, byTeam, lastSeen, viewerId, seenIds)
 }
 
 /**
@@ -51,6 +52,7 @@ fun rememberAnnouncementFeed(roles: Set<AppRole>): AnnouncementFeed {
     var byTeam by remember(uid) { mutableStateOf<Map<String, List<Announcement>>>(emptyMap()) }
     var errors by remember(uid) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var lastSeen by remember(uid) { mutableStateOf<Map<String, Long?>>(emptyMap()) }
+    var seenIds by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     // Cada origen avisa cuando cargó: así no se dan de baja temas por un origen que aún no respondió.
     var ownedLoaded by remember(uid) { mutableStateOf(false) }
     var memberLoaded by remember(uid) { mutableStateOf(false) }
@@ -103,6 +105,10 @@ fun rememberAnnouncementFeed(roles: Set<AppRole>): AnnouncementFeed {
         val registration = repository.listenReads { lastSeen = it }
         onDispose { registration.remove() }
     }
+    DisposableEffect(uid) {
+        val registration = repository.listenSeen { seenIds = it }
+        onDispose { registration.remove() }
+    }
 
     val teams = Announcements.merge(owned, member, guardian)
     val keys = teams.map { "${it.teamId}|${it.access}|${it.childId}" }
@@ -131,5 +137,5 @@ fun rememberAnnouncementFeed(roles: Set<AppRole>): AnnouncementFeed {
     val wanted = Announcements.wantedTopics(teams)
     LaunchedEffect(uid, wanted, loaded) { if (loaded) TeamTopics.sync(context, wanted) }
 
-    return AnnouncementFeed(teams, byTeam, lastSeen, errors, loading = !loaded, viewerId = uid)
+    return AnnouncementFeed(teams, byTeam, lastSeen, seenIds, errors, loading = !loaded, viewerId = uid)
 }

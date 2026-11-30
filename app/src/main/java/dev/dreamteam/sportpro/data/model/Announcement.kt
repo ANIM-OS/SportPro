@@ -1,5 +1,9 @@
 package dev.dreamteam.sportpro.data.model
 
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
 /** US-17: tipo de anuncio interno (lista cerrada, igual que en las reglas). */
 enum class AnnouncementType(val label: String) {
     CONVOCATORIA("Convocatoria"),
@@ -56,16 +60,18 @@ object Announcements {
     }
 
     /**
-     * No leído: creado después de la última vez que el usuario abrió Anuncios para ese equipo (o nunca lo
-     * abrió) y no lo escribió él mismo. Sin hora conocida (pendiente) no cuenta.
+     * No leído: ajeno, con hora conocida, no abierto individualmente y posterior a la marca antigua
+     * por equipo (si existía). La bandeja ya no escribe marcas por equipo.
      */
-    fun isUnread(a: Announcement, viewerId: String, lastSeenMillis: Long?): Boolean =
-        a.authorId != viewerId && a.createdAtMillis != null && (lastSeenMillis == null || a.createdAtMillis > lastSeenMillis)
+    fun isUnread(a: Announcement, viewerId: String, lastSeenMillis: Long?, seenIds: Set<String> = emptySet()): Boolean =
+        a.authorId != viewerId && a.id !in seenIds && a.createdAtMillis != null &&
+            (lastSeenMillis == null || a.createdAtMillis > lastSeenMillis)
 
     /** Total de no leídos de los equipos que notifican (el admin no tiene contador). */
-    fun unreadCount(teams: List<AnnouncementTeam>, byTeam: Map<String, List<Announcement>>, lastSeen: Map<String, Long?>, viewerId: String): Int =
+    fun unreadCount(teams: List<AnnouncementTeam>, byTeam: Map<String, List<Announcement>>, lastSeen: Map<String, Long?>,
+        viewerId: String, seenIds: Set<String> = emptySet()): Int =
         teams.filter { it.notifies }.distinctBy { it.teamId }.sumOf { team ->
-            byTeam[team.teamId].orEmpty().count { isUnread(it, viewerId, lastSeen[team.teamId]) }
+            byTeam[team.teamId].orEmpty().count { isUnread(it, viewerId, lastSeen[team.teamId], seenIds) }
         }
 
     /** Más recientes primero; los pendientes (sin hora) arriba. */
@@ -99,4 +105,35 @@ object Announcements {
         sources.toList().flatten().groupBy { it.teamId }.values
             .map { same -> same.minBy { it.access.ordinal } }
             .sortedWith(compareBy<AnnouncementTeam> { it.access.ordinal }.thenBy { it.name.lowercase() })
+}
+
+/** Textos que salen de datos ya guardados; el entrenador no vuelve a escribirlos. */
+object AutomaticAnnouncements {
+    data class Message(val type: AnnouncementType, val title: String, val body: String)
+
+    private fun date(atMillis: Long): String =
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.forLanguageTag("es-PE"))
+            .format(Date(atMillis))
+
+    private fun message(type: AnnouncementType, title: String, body: String): Message =
+        Message(type, title, body.take(Announcements.MAX_BODY))
+
+    fun callup(opponent: String, kickoffMillis: Long): Message =
+        message(AnnouncementType.CONVOCATORIA, "Convocatoria actualizada",
+            "Se actualizó la convocatoria del partido vs ${opponent.trim().take(100)} del ${date(kickoffMillis)}. Revisa tu estado en Convocatorias.")
+
+    fun trainingCreated(category: String, dateMillis: Long): Message =
+        message(AnnouncementType.ENTRENAMIENTO, "Nuevo entrenamiento",
+            "Se programó un entrenamiento para ${categoryLabel(category)} el ${date(dateMillis)}. Revisa Entrenar.")
+
+    fun matchTimeChanged(opponent: String, kickoffMillis: Long): Message =
+        message(AnnouncementType.CAMBIO_HORARIO, "Nuevo horario del partido",
+            "Se cambió el horario del partido vs ${opponent.trim().take(100)} a ${date(kickoffMillis)}. Consulta Partidos para el horario actual.")
+
+    fun trainingTimeChanged(category: String, dateMillis: Long): Message =
+        message(AnnouncementType.CAMBIO_HORARIO, "Nuevo horario del entrenamiento",
+            "Se cambió el horario del entrenamiento para ${categoryLabel(category)} a ${date(dateMillis)}. Consulta Entrenar para el horario actual.")
+
+    private fun categoryLabel(category: String): String =
+        if (category == TrainingSession.ALL_CATEGORIES) "todo el equipo" else "la categoría ${category.trim().take(80)}"
 }

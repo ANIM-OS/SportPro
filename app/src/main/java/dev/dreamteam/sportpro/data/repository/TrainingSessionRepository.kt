@@ -10,6 +10,7 @@ import com.google.firebase.firestore.Query
 import dev.dreamteam.sportpro.data.model.SessionExercise
 import dev.dreamteam.sportpro.data.model.Team
 import dev.dreamteam.sportpro.data.model.TrainingSession
+import dev.dreamteam.sportpro.data.model.AutomaticAnnouncements
 
 /** US-06: sesiones de entrenamiento. Solo el entrenador dueño del equipo las crea o modifica. */
 class TrainingSessionRepository {
@@ -124,6 +125,7 @@ class TrainingSessionRepository {
 
     fun save(
         existingId: String?,
+        previousDate: Timestamp?,
         team: Team,
         category: String,
         date: Timestamp,
@@ -157,7 +159,21 @@ class TrainingSessionRepository {
         if (existingId == null) {
             data["createdBy"] = uid
             data["createdAt"] = FieldValue.serverTimestamp()
-            sessions.add(data)
+            val notice = AutomaticAnnouncements.trainingCreated(category, date.toDate().time)
+            val batch = firestore.batch()
+            batch.set(sessions.document(), data)
+            batch.set(firestore.collection("announcements").document(),
+                announcementPayload(team.id, notice.type, notice.title, notice.body, uid))
+            batch.commit()
+                .addOnSuccessListener { onSuccess() }
+                .addOnFailureListener { onError(it.userMessage("No se pudo guardar la sesión")) }
+        } else if (previousDate?.toDate()?.time != date.toDate().time) {
+            val notice = AutomaticAnnouncements.trainingTimeChanged(category, date.toDate().time)
+            val batch = firestore.batch()
+            batch.update(sessions.document(existingId), data)
+            batch.set(firestore.collection("announcements").document(),
+                announcementPayload(team.id, notice.type, notice.title, notice.body, uid))
+            batch.commit()
                 .addOnSuccessListener { onSuccess() }
                 .addOnFailureListener { onError(it.userMessage("No se pudo guardar la sesión")) }
         } else {

@@ -108,6 +108,7 @@ class SessionFormViewModel : ViewModel() {
         _uiState.update { it.copy(isSaving = true, error = null) }
         sessionRepository.save(
             existingId = existing?.id,
+            previousDate = existing?.date,
             team = team,
             category = category,
             date = Timestamp(Date(dateMillis)),

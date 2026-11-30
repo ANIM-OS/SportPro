@@ -307,6 +307,13 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['lastSeenAt'])
           && request.resource.data.lastSeenAt == request.time;
       }
+      // US-17: lectura individual; las marcas antiguas por equipo siguen siendo válidas.
+      match /announcementSeen/{announcementId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['readAt'])
+          && request.resource.data.readAt == request.time;
+      }
 
       allow read: if request.auth != null
         && request.auth.uid == userId;

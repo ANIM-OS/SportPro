@@ -39,7 +39,7 @@ import kotlinx.coroutines.delay
 internal fun saveCallupErrorMessage(failure: Exception): String {
     val denied = generateSequence<Throwable>(failure) { it.cause }.take(5)
         .any { (it as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED }
-    return if (denied) "No se guardó la convocatoria: puede que un jugador ya no pertenezca al equipo o que el equipo ya no exista. Revisa la plantilla y vuelve a intentarlo."
+    return if (denied) "No se guardó la convocatoria ni su aviso. Revisa el equipo y la plantilla, y vuelve a intentarlo."
     else "No se guardó la convocatoria. No se aplicó ningún cambio: ${failure.localizedMessage}"
 }
 

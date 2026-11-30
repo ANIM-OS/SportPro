@@ -5,6 +5,7 @@ import dev.dreamteam.sportpro.data.model.AnnouncementAccess
 import dev.dreamteam.sportpro.data.model.AnnouncementTeam
 import dev.dreamteam.sportpro.data.model.AnnouncementType
 import dev.dreamteam.sportpro.data.model.Announcements
+import dev.dreamteam.sportpro.data.model.AutomaticAnnouncements
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,6 +43,24 @@ class AnnouncementRulesTest {
     }
 
     @Test
+    fun automaticMessages_useTheSourceEventAndFitAnnouncementRules() {
+        val whenMillis = 1_800_000_000_000L
+        val cases = listOf(
+            AutomaticAnnouncements.callup("Rival", whenMillis) to AnnouncementType.CONVOCATORIA,
+            AutomaticAnnouncements.trainingCreated("TODAS", whenMillis) to AnnouncementType.ENTRENAMIENTO,
+            AutomaticAnnouncements.matchTimeChanged("Rival", whenMillis) to AnnouncementType.CAMBIO_HORARIO,
+            AutomaticAnnouncements.trainingTimeChanged("SUB-12", whenMillis) to AnnouncementType.CAMBIO_HORARIO
+        )
+        cases.forEach { (message, type) ->
+            assertEquals(type, message.type)
+            assertNull(Announcements.validate(message.type, message.title, message.body, "team"))
+        }
+        assertTrue(cases[0].first.body.contains("Rival"))
+        assertTrue(cases[1].first.body.contains("todo el equipo"))
+        assertTrue(cases[3].first.body.contains("SUB-12"))
+    }
+
+    @Test
     fun unread_afterLastSeen_notOwn_notPending() {
         assertTrue(Announcements.isUnread(a("1", at = 2_000), "me", null))
         assertTrue(Announcements.isUnread(a("1", at = 2_000), "me", 1_999))
@@ -49,6 +68,8 @@ class AnnouncementRulesTest {
         assertFalse(Announcements.isUnread(a("1", at = 2_000), "me", 3_000))
         // Los que escribió el propio usuario no cuentan.
         assertFalse(Announcements.isUnread(a("1", author = "me", at = 2_000), "me", null))
+        assertFalse(Announcements.isUnread(a("1", at = 2_000), "me", null, setOf("1")))
+        assertTrue(Announcements.isUnread(a("2", at = 2_000), "me", null, setOf("1")))
         // Sin hora conocida todavía (pendiente sin estimación).
         assertFalse(Announcements.isUnread(a("1", at = null), "me", null))
     }
@@ -59,6 +80,7 @@ class AnnouncementRulesTest {
             "t2" to listOf(a("4", "t2", at = 5)), "t9" to listOf(a("9", "t9", at = 99)))
         val lastSeen = mapOf<String, Long?>("t1" to 15L)
         assertEquals(2, Announcements.unreadCount(listOf(owner, member, adminOnly), byTeam, lastSeen, "me"))
+        assertEquals(1, Announcements.unreadCount(listOf(owner, member, adminOnly), byTeam, lastSeen, "me", setOf("2")))
         assertEquals(0, Announcements.unreadCount(listOf(adminOnly), byTeam, emptyMap(), "me"))
     }
 

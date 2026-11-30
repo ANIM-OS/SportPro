@@ -441,7 +441,11 @@ fun SportProNavGraph(
             }
 
             composable(SportProRoute.Announcements.route) {
-                AnnouncementsScreen(announcementFeed, coachApproved = isCoachApproved, isAdmin = isAdmin)
+                AnnouncementsScreen(
+                    announcementFeed,
+                    isAdmin = isAdmin,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(SportProRoute.Statistics.route) {
