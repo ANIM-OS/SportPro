@@ -2,6 +2,8 @@ package dev.dreamteam.sportpro.data.model
 
 const val TRYOUT_ACTIVE = "ACTIVE"
 const val TRYOUT_CANCELLED = "CANCELLED"
+/** US-21: oculto por moderación (no se borra); solo lo ven su autor, el admin y los moderadores. */
+const val TRYOUT_HIDDEN = "HIDDEN"
 
 /** US-20: tryout or open call notice. Dates are epoch millis; null means the field was left empty. */
 data class TryoutNotice(

@@ -148,10 +148,11 @@ class CommunityViewModel : ViewModel() {
      * US-21: ocultar ([hide] = true) o restaurar con moderatedBy/moderatedAt. Se aplica al instante (también
      * sin conexión); el aviso queda en "Pendiente de sincronizar" hasta que el servidor lo confirma.
      */
-    fun setPostHidden(postId: String, hide: Boolean) {
+    fun setPostHidden(post: CommunityPost, hide: Boolean, reason: String) {
         if (!_uiState.value.canModerate || _uiState.value.moderatingPostId != null) return
-        _uiState.value = _uiState.value.copy(moderatingPostId = postId, moderationError = null, moderationNotice = null)
-        moderation.setHidden(postId, null, hide,
+        _uiState.value = _uiState.value.copy(moderatingPostId = post.id, moderationError = null, moderationNotice = null)
+        // US-21: queda en moderationActions con el motivo, quién y cuándo.
+        moderation.setHidden(dev.dreamteam.sportpro.data.model.ModerationTarget(postId = post.id, authorId = post.authorId), hide, reason,
             onSaved = {
                 _uiState.value = _uiState.value.copy(moderatingPostId = null,
                     moderationNotice = (if (hide) "Publicación ocultada" else "Publicación restaurada") + " · Pendiente de sincronizar")
@@ -165,6 +166,11 @@ class CommunityViewModel : ViewModel() {
     }
 
     /** US-21: reportar una publicación ajena con motivo (una vez por usuario). */
+    /** US-21: resultado de "Bloquear al autor" desde el feed. */
+    fun showModerationResult(notice: String?, error: String?) {
+        _uiState.value = _uiState.value.copy(moderationNotice = notice, moderationError = error)
+    }
+
     fun reportPost(postId: String, reason: String) {
         _uiState.value = _uiState.value.copy(moderationError = null, moderationNotice = null)
         moderation.report(postId, null, reason,

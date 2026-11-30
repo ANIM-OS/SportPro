@@ -63,11 +63,14 @@ private const val TAB_MINE = 2
 fun TryoutsScreen(
     canPublish: Boolean,
     onCreateClick: () -> Unit,
+    // US-21: reportar avisos ajenos (mismo criterio que comentar en Comunidad).
+    canReport: Boolean = false,
     viewModel: TryoutsViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(TAB_CURRENT) }
     var confirmCancel by remember { mutableStateOf<TryoutNotice?>(null) }
+    var reportNotice by remember { mutableStateOf<TryoutNotice?>(null) }
 
     // "Mis avisos" también aparece si ya no es entrenador aprobado pero publicó antes.
     val showMine = canPublish || state.myNotices.isNotEmpty()
@@ -79,6 +82,13 @@ fun TryoutsScreen(
     val expired = filtered.filter { it.state(state.nowMillis) == TryoutState.VENCIDO }
         .sortedByDescending { it.deadlineMillis }
     val mine = state.myNotices.sortedByDescending { it.createdAtMillis ?: Long.MAX_VALUE }
+
+    reportNotice?.let { notice ->
+        dev.dreamteam.sportpro.ui.community.ReportReasonDialog("Reportar aviso", onConfirm = { reason ->
+            viewModel.report(notice, reason)
+            reportNotice = null
+        }, onDismiss = { reportNotice = null })
+    }
 
     confirmCancel?.let { notice ->
         AlertDialog(
@@ -131,6 +141,9 @@ fun TryoutsScreen(
                 TryoutFilters(filter = state.filter, onChange = viewModel::setFilter)
             }
 
+            state.actionNotice?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+            }
             state.actionError?.let { message ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -175,7 +188,10 @@ fun TryoutsScreen(
                             // Autor, admin o moderador (state.isAdmin incluye moderators/{uid}).
                             canCancel = notice.canCancel(state.currentUserId, state.isAdmin, state.nowMillis),
                             isCancelling = state.cancellingId == notice.id,
-                            onCancel = { confirmCancel = notice }
+                            onCancel = { confirmCancel = notice },
+                            canReport = dev.dreamteam.sportpro.data.model.ModerationRules.canReportTryout(
+                                notice, state.currentUserId.orEmpty(), canReport),
+                            onReport = { reportNotice = notice }
                         )
                     }
                     item { Spacer(modifier = Modifier.height(72.dp)) }
@@ -242,7 +258,9 @@ private fun TryoutCard(
     showStatus: Boolean,
     canCancel: Boolean,
     isCancelling: Boolean,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    canReport: Boolean = false,
+    onReport: () -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -268,12 +286,15 @@ private fun TryoutCard(
                         TryoutState.VENCIDO -> "VENCIDO" to MaterialTheme.colorScheme.onSurfaceVariant
                         TryoutState.CANCELADO -> (if (notice.cancelledByModeration()) "CANCELADO POR MODERACIÓN" else "CANCELADO") to
                             MaterialTheme.colorScheme.error
+                        TryoutState.OCULTO -> "OCULTO POR MODERACIÓN" to MaterialTheme.colorScheme.error
                     }
                     Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Text("Por ${notice.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             if (notice.cancelledByModeration()) Text("Cancelado por moderación", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            // US-21: solo lo ven su autor, el admin y los moderadores.
+            if (noticeState == TryoutState.OCULTO) Text("Ocultado por moderación", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (notice.pending) Text("Pendiente de sincronizar", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             Text(notice.description, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(2.dp))
@@ -287,6 +308,7 @@ private fun TryoutCard(
                     Text(if (isCancelling) "Cancelando…" else "Cancelar aviso", color = MaterialTheme.colorScheme.error)
                 }
             }
+            if (canReport) TextButton(onClick = onReport) { Text("REPORTAR") }
         }
     }
 }
