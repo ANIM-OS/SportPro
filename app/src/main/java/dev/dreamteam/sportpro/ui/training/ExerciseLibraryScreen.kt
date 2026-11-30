@@ -113,18 +113,20 @@ fun ExerciseLibraryScreen(
                     )
                 }
                 else -> items(uiState.visibleExercises, key = { it.id }) { exercise ->
-                    ExerciseCard(
-                        exercise = exercise,
-                        creatorLabel = exercise.creatorLabel(uiState.currentUserId),
-                        // ✏️ y 🗑️ solo en los ejercicios propios de una entrenadora aprobada.
-                        editable = canManage && exercise.isOwnedBy(uiState.currentUserId),
-                        onEdit = {
-                            editingId = exercise.id
-                            viewModel.clearFormError()
-                            showForm = true
-                        },
-                        onDelete = { toDelete = exercise }
-                    )
+                    Box(modifier = Modifier.animateItem()) {
+                        ExerciseCard(
+                            exercise = exercise,
+                            creatorLabel = exercise.creatorLabel(uiState.currentUserId),
+                            // ✏️ y 🗑️ solo en los ejercicios propios de una entrenadora aprobada.
+                            editable = canManage && exercise.isOwnedBy(uiState.currentUserId),
+                            onEdit = {
+                                editingId = exercise.id
+                                viewModel.clearFormError()
+                                showForm = true
+                            },
+                            onDelete = { toDelete = exercise }
+                        )
+                    }
                 }
             }
         }

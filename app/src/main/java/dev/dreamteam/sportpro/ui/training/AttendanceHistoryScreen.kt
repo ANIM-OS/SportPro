@@ -77,29 +77,31 @@ fun AttendanceHistoryScreen(
                     }
                     item { SectionLabel("HISTORIAL", modifier = Modifier.padding(top = 8.dp)) }
                     items(uiState.records, key = { it.id }) { record ->
-                        InfoCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = record.sessionDate.toDateTimeText().replaceFirstChar { it.uppercase() },
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(record.teamName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                    if (record.wasCorrected) {
-                                        val change = uiState.changes[record.id]
+                        Box(modifier = Modifier.animateItem()) {
+                            InfoCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (change != null) {
-                                                "Corregido: ${change.from.label} → ${change.to.label}" +
-                                                    (change.changedAt?.let { " · ${it.toDateTimeText()}" } ?: "")
-                                            } else "Corregido",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 12.sp
+                                            text = record.sessionDate.toDateTimeText().replaceFirstChar { it.uppercase() },
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
                                         )
+                                        Text(record.teamName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                        if (record.wasCorrected) {
+                                            val change = uiState.changes[record.id]
+                                            Text(
+                                                text = if (change != null) {
+                                                    "Corregido: ${change.from.label} → ${change.to.label}" +
+                                                        (change.changedAt?.let { " · ${it.toDateTimeText()}" } ?: "")
+                                                } else "Corregido",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                     }
+                                    StatusPill(record.status.label, attendanceColor(record.status))
                                 }
-                                StatusPill(record.status.label, attendanceColor(record.status))
                             }
                         }
                     }

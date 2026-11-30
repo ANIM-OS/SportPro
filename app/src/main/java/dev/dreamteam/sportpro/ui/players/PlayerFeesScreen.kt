@@ -112,26 +112,28 @@ fun PlayerFeesScreen(
                         }
                     }
                     items(uiState.fees, key = { it.id }) { fee ->
-                        InfoCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = periodLabel(fee.period),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = listOfNotNull(
-                                            fee.teamName.ifBlank { null },
-                                            fee.amount?.let { "S/ %.2f".format(it) },
-                                            fee.paidAt?.let { "pagada el ${it.toDateText()}" }
-                                        ).joinToString(" · "),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp
-                                    )
+                        Box(modifier = Modifier.animateItem()) {
+                            InfoCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = periodLabel(fee.period),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = listOfNotNull(
+                                                fee.teamName.ifBlank { null },
+                                                fee.amount?.let { "S/ %.2f".format(it) },
+                                                fee.paidAt?.let { "pagada el ${it.toDateText()}" }
+                                            ).joinToString(" · "),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    StatusPill(fee.status.label, feeColor(fee.status))
                                 }
-                                StatusPill(fee.status.label, feeColor(fee.status))
                             }
                         }
                     }
