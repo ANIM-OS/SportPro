@@ -37,7 +37,6 @@ fun MoreScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Más", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Otras secciones de SportPro",
             style = MaterialTheme.typography.bodyMedium,

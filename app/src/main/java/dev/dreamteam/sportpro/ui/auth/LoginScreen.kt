@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.dreamteam.sportpro.R
+import dev.dreamteam.sportpro.ui.components.SportProBrandWordmark
 
 /**
  * Composable screen for user authentication / login.
@@ -63,21 +64,7 @@ fun LoginScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Sport",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Pro",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                SportProBrandWordmark(isDarkTheme = isDarkTheme)
 
                 Surface(
                     onClick = onToggleTheme,
@@ -90,7 +77,7 @@ fun LoginScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isDarkTheme) "🌙 MODO OSCURO" else "☀️ MODO CLARO",
+                            text = if (isDarkTheme) "☀️ MODO CLARO" else "🌙 MODO OSCURO",
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold

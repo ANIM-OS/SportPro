@@ -48,6 +48,7 @@ import dev.dreamteam.sportpro.ui.callups.GuardianCallups
 
 @Composable
 fun TeamsScreen(
+    accountDisplayName: String?,
     onCreateTeamClick: () -> Unit,
     canCreateTeam: Boolean,
     canJoinWithCode: Boolean,
@@ -99,14 +100,18 @@ fun TeamsScreen(
     }
 
     uiState.pendingJoinCode?.let { code ->
-        var playerName by remember(code.id) { mutableStateOf("") }
+        val playerName = accountDisplayName?.trim().orEmpty()
         var category by remember(code.id) { mutableStateOf(code.categories.firstOrNull().orEmpty()) }
         AlertDialog(onDismissRequest = { if (!uiState.managementBusy) viewModel.clearPendingJoinCode() },
             title = { Text("Solicitar ingreso a ${code.teamName}") },
             text = {
                 Column {
                     Text("Envía tus datos al entrenador. Podrás recibir convocatorias cuando apruebe tu ingreso.")
-                    OutlinedTextField(playerName, { playerName = it.take(80) }, label = { Text("Tu nombre") }, singleLine = true)
+                    Text("Nombre: ${playerName.ifBlank { "Sin registrar" }}")
+                    if (playerName.isBlank() || playerName.length > 80) {
+                        Text("Completa o corrige tu nombre en Mi perfil antes de solicitar ingreso.",
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     code.categories.forEach { item ->
                         FilterChip(selected = category == item, onClick = { category = item }, label = { Text(item) })
                     }
@@ -114,7 +119,7 @@ fun TeamsScreen(
                 }
             },
             confirmButton = {
-                TextButton(enabled = !uiState.managementBusy && playerName.isNotBlank() && category.isNotBlank(),
+                TextButton(enabled = !uiState.managementBusy && playerName.isNotBlank() && playerName.length <= 80 && category.isNotBlank(),
                     onClick = { viewModel.joinWithCode(code, playerName, category) }) { Text("Enviar solicitud") }
             },
             dismissButton = { TextButton(onClick = viewModel::clearPendingJoinCode, enabled = !uiState.managementBusy) { Text("Cancelar") } })
@@ -146,7 +151,9 @@ fun TeamsScreen(
             title = { Text("Eliminar ${team.name}") },
             text = {
                 Column {
-                    Text("Se eliminarán el equipo, su foto, solicitudes, membresías, partidos, convocatorias y respuestas. Esta acción no se puede deshacer.")
+                    Text(if (team.type == "ACADEMIA")
+                        "Se eliminará la academia y su foto. Esta acción no se puede deshacer."
+                        else "Se eliminarán el equipo, su foto, solicitudes, membresías, partidos, convocatorias y respuestas. Esta acción no se puede deshacer.")
                     uiState.teamActionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
@@ -166,7 +173,7 @@ fun TeamsScreen(
             title = { Text("Invitar a ${team.name}") },
             text = {
                 Column {
-                    Text("Usa el correo exacto con el que el jugador se registró.")
+                    Text("Usa el correo de una cuenta registrada con rol Jugador.")
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
                         value = invitedEmail,
@@ -206,6 +213,7 @@ fun TeamsScreen(
     if (selectedTeam != null) {
         TeamManagementScreen(selectedTeam, uiState.currentUserId, viewModel,
             canUseCoachTools = canCreateTeam,
+            isPendingSync = selectedTeam.id in uiState.pendingCreationIds,
             onOpenMatches = { onOpenMatches(selectedTeam.id, TeamAccess.canManage(selectedTeam, uiState.currentUserId)) },
             onBack = {
                 selectedTeamId = returnToTeamId
@@ -234,7 +242,7 @@ fun TeamsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (canCreateTeam) "Mis equipos y academias" else "Equipos",
+                text = if (canCreateTeam) "Mis equipos y academias" else "Mis equipos",
                 color = MaterialTheme.colorScheme.onBackground,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
@@ -259,7 +267,7 @@ fun TeamsScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        if (!canCreateTeam && !uiState.emailVerified) {
+        if (canJoinWithCode && !uiState.emailVerified) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Verifica tu correo para recibir invitaciones a equipos.")
@@ -282,6 +290,10 @@ fun TeamsScreen(
         uiState.managementError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         uiState.managementMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         if (editingTeam == null) uiState.teamActionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (uiState.pendingCreationIds.isNotEmpty()) {
+            Text("Creación pendiente de sincronizar. Verás el resultado cuando el servidor confirme.",
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
         if (inviteTeam == null) {
             uiState.inviteActionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
@@ -326,14 +338,21 @@ fun TeamsScreen(
                         }
                     }
                 }
-                if (!canCreateTeam && uiState.pendingInvites.isNotEmpty()) {
+                if (uiState.pendingInvites.isNotEmpty()) {
                     item { Text("INVITACIONES PENDIENTES", fontWeight = FontWeight.Bold) }
                     items(uiState.pendingInvites, key = { "invite_${it.id}" }) { invite ->
+                        val blockReason = when {
+                            !canJoinWithCode -> "Para aceptar necesitas una cuenta con rol Jugador."
+                            accountDisplayName.isNullOrBlank() || accountDisplayName.trim().length > 80 ->
+                                "Completa o corrige tu nombre en Mi perfil antes de aceptar."
+                            else -> null
+                        }
                         TeamInviteCard(
                             invite = invite,
+                            blockReason = blockReason,
                             alreadyMember = uiState.teams.any { it.id == invite.teamId },
                             processing = uiState.processingInviteId == invite.id,
-                            onAccept = { viewModel.acceptInvite(invite) },
+                            onAccept = { viewModel.acceptInvite(invite, canJoinWithCode, accountDisplayName.orEmpty()) },
                             onDecline = { viewModel.declineInvite(invite) }
                         )
                     }
@@ -343,7 +362,7 @@ fun TeamsScreen(
                     TeamCard(
                         team = team,
                         canManage = TeamAccess.canManage(team, uiState.currentUserId),
-                        canInvite = canCreateTeam && TeamAccess.canManage(team, uiState.currentUserId),
+                        canInvite = canCreateTeam && team.type == "EQUIPO" && TeamAccess.canManage(team, uiState.currentUserId),
                         onInvite = {
                             viewModel.clearInviteError()
                             invitedEmail = ""
@@ -558,7 +577,8 @@ fun TeamCard(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("Plantilla y alineación general", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                Text(if (team.type == "ACADEMIA") "Ver equipos de la academia" else "Plantilla y alineación general",
+                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
             }
 
             onEventCatalog?.let {
@@ -573,7 +593,7 @@ fun TeamCard(
                     if (canInvite) {
                         OutlinedButton(onClick = onInvite, enabled = !isDeleting,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
-                            Text("Invitar", style = MaterialTheme.typography.labelLarge)
+                            Text("Invitar jugador", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     OutlinedButton(onClick = onPhoto, enabled = !isUploadingPhoto && !isDeleting,
@@ -674,6 +694,7 @@ private fun TeamDetailsDialog(
 @Composable
 private fun TeamInviteCard(
     invite: TeamInvite,
+    blockReason: String?,
     alreadyMember: Boolean,
     processing: Boolean,
     onAccept: () -> Unit,
@@ -686,29 +707,10 @@ private fun TeamInviteCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primary
-                ) {
-                    Text(
-                        text = " NOTIFICACIÓN ",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Invitación de Entrenador",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp
-                )
-            }
+            Text("Invitación a un equipo", fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
             Text(
-                text = "ENTRENADOR te invitó a participar en el EQUIPO / DIVISIÓN: ${invite.teamName}" +
+                text = invite.teamName +
                     invite.category.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp,
@@ -721,10 +723,12 @@ private fun TeamInviteCard(
                     fontSize = 12.sp
                 )
             }
+            if (blockReason != null) Text(blockReason,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onAccept,
-                    enabled = !processing && !alreadyMember,
+                    enabled = blockReason == null && !processing && !alreadyMember,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)

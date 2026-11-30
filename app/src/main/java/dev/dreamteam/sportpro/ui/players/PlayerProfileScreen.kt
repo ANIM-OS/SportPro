@@ -76,7 +76,10 @@ fun PlayerProfileScreen(
     LaunchedEffect(uiState.isLoading, uiState.profile) {
         val profile = uiState.profile
         if (!uiState.isLoading && !prefilled) {
-            if (profile != null) form = profile.toForm(initialName)
+            if (profile != null) {
+                form = profile.toForm(initialName)
+                if (isSelf && initialName.isNotBlank()) form = form.copy(fullName = initialName)
+            }
             prefilled = true
         }
     }
@@ -90,7 +93,8 @@ fun PlayerProfileScreen(
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.uploadPhoto(context, uri)
     }
-    val displayName = uiState.profile?.fullName?.ifBlank { null } ?: initialName.ifBlank { "Jugador" }
+    val displayName = (if (isSelf) initialName.ifBlank { null } else null)
+        ?: uiState.profile?.fullName?.ifBlank { null } ?: initialName.ifBlank { "Jugador" }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -236,7 +240,10 @@ private fun EditableProfile(
     onSave: () -> Unit
 ) {
     SectionLabel("DATOS DEPORTIVOS")
-    SportTextField(value = form.fullName, onValueChange = { onFormChange(form.copy(fullName = it)) }, label = "Nombre completo")
+    Text("Nombre: ${form.fullName.ifBlank { "Sin registrar" }}", color = MaterialTheme.colorScheme.onSurface)
+    Text(if (canEditPrivate) "Puedes cambiarlo desde Mi perfil."
+        else "El jugador cambia su nombre desde Mi perfil.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     Text("Posición", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
     OptionChips(PlayerProfile.POSITIONS, form.position) { onFormChange(form.copy(position = it)) }
     Text("Pie hábil", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)

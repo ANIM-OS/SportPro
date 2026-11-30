@@ -112,13 +112,6 @@ fun CommunityScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "COMUNIDAD",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
                 text = "Comparte y mantente conectado con SportPro",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp

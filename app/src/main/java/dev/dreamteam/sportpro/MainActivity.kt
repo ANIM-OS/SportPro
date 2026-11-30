@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
                 val authViewModel: AuthViewModel = viewModel()
                 val authState by authViewModel.authState.collectAsState()
                 val sessionRoles by authViewModel.sessionRoles.collectAsState()
+                val sessionName by authViewModel.sessionName.collectAsState()
+                val accountName by authViewModel.accountName.collectAsState()
                 val coachApproved by authViewModel.coachApproved.collectAsState()
                 val currentUser = FirebaseAuth.getInstance().currentUser
                 val context = LocalContext.current
@@ -77,7 +79,6 @@ class MainActivity : ComponentActivity() {
                 val isLoading = authState is AuthState.Loading || isSigningOut
                 val isGoogleLoading = (authState as? AuthState.Loading)?.isGoogle == true
                 var registeredEmail by remember { mutableStateOf(currentUser?.email ?: "") }
-                var editingRoles by remember { mutableStateOf(false) }
 
                 // Handle AuthState changes
                 LaunchedEffect(authState) {
@@ -89,7 +90,6 @@ class MainActivity : ComponentActivity() {
                             errorMessage = null
                             registeredEmail = FirebaseAuth.getInstance().currentUser?.email ?: "usuario@sportpro.dev"
                             currentScreen = if (state.needsRoleSelection) Screen.ROLE_SELECTION else Screen.HOME
-                            if (!state.needsRoleSelection) editingRoles = false
                             state.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                             authViewModel.resetState()
                         }
@@ -227,26 +227,19 @@ class MainActivity : ComponentActivity() {
                             isGoogleAccount = FirebaseAuth.getInstance().currentUser?.providerData.orEmpty()
                                 .any { it.providerId == GoogleAuthProvider.PROVIDER_ID },
                             isLoading = isLoading,
-                            isEditing = editingRoles,
                             coachApproved = coachApproved,
-                            onCancelClick = {
-                                if (editingRoles) {
-                                    editingRoles = false
-                                    currentScreen = Screen.HOME
-                                } else signOut()
-                            },
+                            onCancelClick = signOut,
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { isDarkTheme = !isDarkTheme }
                         )
                         Screen.HOME -> SportProNavGraph(
-                            userName = FirebaseAuth.getInstance().currentUser?.displayName,
+                            userName = sessionName,
+                            userEmail = FirebaseAuth.getInstance().currentUser?.email,
+                            accountName = accountName,
                             roles = sessionRoles,
                             coachApproved = coachApproved,
                             onLogout = signOut,
-                            onEditRoles = {
-                                editingRoles = true
-                                currentScreen = Screen.ROLE_SELECTION
-                            },
+                            onSaveName = authViewModel::saveAccountName,
                             isLoading = isSigningOut,
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { isDarkTheme = !isDarkTheme }

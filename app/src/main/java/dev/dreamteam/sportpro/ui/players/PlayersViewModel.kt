@@ -47,9 +47,18 @@ class PlayersViewModel : ViewModel() {
             _uiState.update { it.copy(teamsLoading = true) }
             teamsListener = teamRepository.listenOwnedTeams(
                 onChange = { teams ->
-                    _uiState.update { it.copy(teams = teams, teamsLoading = false) }
+                    val playerTeams = teams.filter { it.type == "EQUIPO" }
+                    _uiState.update { it.copy(teams = playerTeams, teamsLoading = false) }
                     val selected = _uiState.value.selectedTeamId
-                    if (teams.none { it.id == selected }) teams.firstOrNull()?.let(::selectTeam)
+                    if (playerTeams.none { it.id == selected }) {
+                        val first = playerTeams.firstOrNull()
+                        if (first != null) selectTeam(first)
+                        else {
+                            rosterListener?.remove()
+                            rosterListener = null
+                            _uiState.update { it.copy(selectedTeamId = null, roster = emptyList(), rosterLoading = false) }
+                        }
+                    }
                 },
                 onError = { message -> _uiState.update { it.copy(teamsLoading = false, error = message) } }
             )

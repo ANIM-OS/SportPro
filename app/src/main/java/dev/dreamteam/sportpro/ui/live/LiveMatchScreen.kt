@@ -95,7 +95,7 @@ fun LiveMatchScreen(isCoach: Boolean, isPlayer: Boolean, isGuardian: Boolean,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (teamIdFilter != null) TextButton(onClick = onBack) { Text("← Equipos") }
-        Text(if (teamIdFilter == null) "Partidos" else "Partidos del equipo", style = MaterialTheme.typography.headlineSmall)
+        if (teamIdFilter != null) Text("Partidos del equipo", style = MaterialTheme.typography.headlineSmall)
         if (sections.size > 1) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
