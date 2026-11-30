@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../rules/package.json', import.meta.url));
 const { initializeApp } = require('firebase/app');
 const { getAuth, connectAuthEmulator, signInWithEmailAndPassword } = require('firebase/auth');
-const { getFirestore, connectFirestoreEmulator, doc, collection, setDoc, getDoc, getDocs, getDocFromServer, updateDoc, deleteDoc,
+const { getFirestore, connectFirestoreEmulator, doc, collection, setDoc, getDoc, getDocs, getDocsFromServer, getDocFromServer, updateDoc, deleteDoc,
   onSnapshot, writeBatch, serverTimestamp, deleteField, disableNetwork, enableNetwork, Timestamp } = require('firebase/firestore');
 
 const project = 'demo-sportpro';
@@ -66,6 +66,7 @@ await seed(`guardianLinks/${p1.uid}_${guardian.uid}`, { playerId: p1.uid, guardi
 const type = (name, extra = {}) => ({ name, description: '', requiredCore: [], extraKeys: [], extraFields: [], requiredExtra: [], active: true, base: false, order: 1000, ...extra });
 const catalog = {
   gol: type('Gol', { base: true, order: 10 }),
+  inicio_partido: type('Inicio del partido'), // tipo neutral ficticio, solo en el emulador
   tarjeta: type('Tarjeta', { base: true, extraKeys: ['color'], requiredExtra: ['color'], extraFields: [{ key: 'color', label: 'Color', kind: 'choice', options: ['Amarilla', 'Roja'], required: true }] }),
   cambio: type('Cambio', { base: true, extraKeys: ['sale', 'entra'], extraFields: [{ key: 'sale', label: 'Sale', kind: 'player' }, { key: 'entra', label: 'Entra', kind: 'player' }] }),
   saque_lateral: type('Saque lateral', { base: true }),
@@ -74,6 +75,7 @@ const catalog = {
 for (const [id, data] of Object.entries(catalog)) await seed(`eventCatalog/${id}`, data);
 await seed(`teams/${team}/eventTypes/saque_lateral`, { kind: 'OVERRIDE', active: false, updatedBy: coach.uid });
 await seed(`teams/${team}/eventTypes/eq_penal_ejecutado`, { kind: 'CUSTOM', ...type('Penal ejecutado', { requiredCore: ['minute', 'playerId'] }) });
+await seed(`teams/${team}/eventTypes/eq_gol_prueba`, { kind: 'CUSTOM', ...type('Gol de prueba', { countsAsGoal: true }) });
 await seed(`teams/${team}/eventTypes/eq_inactivo`, { kind: 'CUSTOM', ...type('Inactivo', { active: false }) });
 
 // Partidos (sembrados porque algunos ya empezaron): en juego, en 3 min, de hace 30 h y de hace 8 días.
@@ -179,13 +181,20 @@ const okCases = [
 ];
 let cambioId;
 for (const [label, e] of okCases) await expectOk(`acepta: ${label}`, add(coach, m, e).then((id) => { if (e.typeId === 'cambio') cambioId = id; }));
+const invalidId = newId();
+await expectDenied('gol sin equipo (sin jugador ni nombre)', add(coach, m, { id: invalidId, typeId: 'gol', typeName: 'Gol' }));
+out('el gol inválido no existe en el servidor', !(await getDocFromServer(E(coach, m, invalidId))).exists());
+out('la revisión CREATE inválida tampoco existe', !(await getDocFromServer(R(coach, m, invalidId, 1))).exists());
+await expectOk('tipo neutral sin equipo', add(coach, m, { typeId: 'inicio_partido', typeName: 'Inicio del partido' }));
+await expectDenied('tipo propio que cuenta como gol sin equipo', add(coach, m, { typeId: 'eq_gol_prueba', typeName: 'Gol de prueba' }, { extra: { countsAsGoal: true } }));
+await expectOk('tipo propio que cuenta como gol con equipo', add(coach, m, { typeId: 'eq_gol_prueba', typeName: 'Gol de prueba', team: 'OWN' }, { extra: { countsAsGoal: true } }));
 const bad = [
   ['tipo general desactivado por el admin (fuera_de_juego)', () => add(coach, m, { typeId: 'fuera_de_juego', typeName: 'Fuera de juego' })],
   ['tipo general desactivado en el equipo (saque_lateral)', () => add(coach, m, { typeId: 'saque_lateral', typeName: 'Saque lateral' })],
   ['tipo propio inactivo', () => add(coach, m, { typeId: 'eq_inactivo', typeName: 'Inactivo' })],
   ['tipo inexistente', () => add(coach, m, { typeId: 'inventado', typeName: 'X' })],
   ['propio sin sus obligatorios (sin minuto ni jugador)', () => add(coach, m, { typeId: 'eq_penal_ejecutado', typeName: 'Penal ejecutado', team: 'OWN' })],
-  ['tarjeta sin color (obligatorio)', () => add(coach, m, { typeId: 'tarjeta', typeName: 'Tarjeta', minute: 41 })],
+  ['tarjeta sin color (obligatorio)', () => add(coach, m, { typeId: 'tarjeta', typeName: 'Tarjeta', minute: 41, team: 'OWN' })],
   ['minuto 131', () => add(coach, m, goal({ minute: 131 }))],
   ['minuto decimal', () => add(coach, m, goal({ minute: 10.5 }))],
   ['equipo "LOCAL"', () => add(coach, m, goal({ team: 'LOCAL' }))],
@@ -193,8 +202,8 @@ const bad = [
   ['jugador no convocado', () => add(coach, m, goal({ playerId: notCalled.uid, playerName: 'No convocada' }))],
   ['jugador retirado de la convocatoria', () => add(coach, m, goal({ playerId: p3.uid, playerName: 'Retirada' }))],
   ['nombre sin jugador', () => add(coach, m, goal({ playerId: undefined }))],
-  ['cambio con el MISMO jugador en Sale y Entra', () => add(coach, m, { typeId: 'cambio', typeName: 'Cambio', extras: { sale: p1.uid, entra: p1.uid } })],
-  ['cambio con Sale no convocado', () => add(coach, m, { typeId: 'cambio', typeName: 'Cambio', extras: { sale: notCalled.uid, entra: p1.uid } })],
+  ['cambio con el MISMO jugador en Sale y Entra', () => add(coach, m, { typeId: 'cambio', typeName: 'Cambio', team: 'OWN', extras: { sale: p1.uid, entra: p1.uid } })],
+  ['cambio con Sale no convocado', () => add(coach, m, { typeId: 'cambio', typeName: 'Cambio', team: 'OWN', extras: { sale: notCalled.uid, entra: p1.uid } })],
   ['sin la revisión CREATE', () => add(coach, m, goal(), { revision: false })],
   ['campo de más', () => add(coach, m, goal(), { extra: { color: 'rojo' } })],
   ['createdBy de otra persona', () => add(coach, m, goal(), { extra: { createdBy: p1.uid } })],
@@ -209,6 +218,10 @@ for (const [label, fn] of bad) await expectDenied(`rechaza: ${label}`, fn());
 // ---------- 4. Corregir, anular e historial ----------
 console.log('\n--- 4. Corregir, anular e historial (US-14) ---');
 let before = await current(coach, m, g1);
+await expectDenied('corregir gol quitando el equipo', correct(coach, m, g1, before, goal({ team: undefined, playerId: undefined, playerName: undefined })));
+const afterRejectedCorrection = await current(coach, m, g1);
+out('la corrección inválida no cambia equipo ni versión', afterRejectedCorrection.team === before.team && afterRejectedCorrection.version === before.version);
+out('no se creó revisión de la corrección inválida', !(await getDocFromServer(R(coach, m, g1, before.version + 1))).exists());
 await expectDenied('corregir saltándose la versión', correct(coach, m, g1, before, goal({ minute: 12 }), { version: 3 }));
 await expectDenied('corregir con un valor anterior falso', correct(coach, m, g1, before, goal({ minute: 12 }), { previous: { ...editable(before), minute: 99 } }));
 await expectDenied('corregir sin revisión', correct(coach, m, g1, before, goal({ minute: 12 }), { revision: false }));
@@ -243,6 +256,10 @@ const seedEvent = async (match, id, extra = {}) => {
   await seed(`matchFixtures/${match}/events/${id}/revisions/1`, { action: 'CREATE', previous: {}, by: coach.uid, at: new Date(fixtures.old) });
 };
 await seedEvent(ids.old, 'viejo'); await seedEvent(ids.veryOld, 'muy-viejo');
+// Simula un gol antiguo guardado antes de que el equipo fuera obligatorio.
+await seedEvent(ids.old, 'sin-equipo-legado', { team: undefined, playerId: undefined, playerName: undefined });
+const legacy = await current(coach, ids.old, 'sin-equipo-legado');
+await expectOk('se puede anular un gol antiguo sin equipo', voidEvent(coach, ids.old, 'sin-equipo-legado', legacy));
 await seedEvent(ids.old, 'offside', { typeId: 'fuera_de_juego', typeName: 'Fuera de juego', playerId: undefined, playerName: undefined });
 let o = await current(coach, ids.old, 'viejo');
 await expectOk('corregir 30 h después (dentro de los 7 días)', correct(coach, ids.old, 'viejo', o, goal({ minute: 11 })));
@@ -253,7 +270,7 @@ o = await current(coach, ids.old, 'offside');
 const offside = { typeId: 'fuera_de_juego', typeName: 'Fuera de juego', team: 'OWN' };
 await expectOk('corregir un evento cuyo tipo YA está desactivado, sin cambiar el tipo', correct(coach, ids.old, 'offside', o, { ...offside, minute: 15 }));
 o = await current(coach, ids.old, 'offside');
-await expectDenied('cambiar un evento a un tipo desactivado (saque_lateral)', correct(coach, ids.old, 'offside', o, { typeId: 'saque_lateral', typeName: 'Saque lateral', minute: 15 }));
+await expectDenied('cambiar un evento a un tipo desactivado (saque_lateral)', correct(coach, ids.old, 'offside', o, { typeId: 'saque_lateral', typeName: 'Saque lateral', minute: 15, team: 'OWN' }));
 
 // ---------- 5. Nombres por rol ----------
 console.log('\n--- 5. Nombres (D3: copia en el evento, mostrada por rol como en la Alineación) ---');
@@ -321,7 +338,7 @@ out('no quedan eventos huérfanos', !orphan.documents || orphan.documents.length
 // Como MatchCleanup: convocatorias y después el partido.
 for (const p of [p1, p2, p3]) await raw(`${root}/matchCallupPlayers/${m}_${p.uid}`, 'DELETE');
 await raw(`${root}/matchFixtures/${m}`, 'DELETE');
-await check('tras la cascada (sin convocatoria ni partido): la jugadora ya no lee events/', EVENTS(p1, m), 'permission-denied');
+await expectDenied('tras la cascada (sin convocatoria ni partido): la jugadora ya no lee events/', getDocsFromServer(EVENTS(p1, m)));
 
 console.log(failures === 0 ? `\nParte 3 events client flow verified in demo-sportpro only: ${count} de ${count} OK.` : `\n${failures} de ${count} comprobaciones fallidas.`);
 process.exit(failures === 0 ? 0 : 1);

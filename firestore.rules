@@ -1210,6 +1210,9 @@ service cloud.firestore {
         && d.typeName is string && d.typeName.size() > 0 && d.typeName.size() <= 40
         && (!('minute' in d) || (d.minute is int && d.minute >= 0 && d.minute <= 130))
         && (!('team' in d) || d.team in ['OWN', 'OPPONENT'])
+        // Los tipos base y los propios que cuentan como gol siempre requieren un lado.
+        && (!(d.typeId in eventBaseIds() || d.get('countsAsGoal', false) == true)
+          || d.get('team', '') in ['OWN', 'OPPONENT'])
         && (!('playerId' in d) || (d.get('team', '') == 'OWN' && calledUp(matchId, d.playerId)))
         && (!('playerName' in d) || ('playerId' in d && d.playerName is string && d.playerName.size() > 0 && d.playerName.size() <= 80))
         && (!('notes' in d) || (d.notes is string && d.notes.size() > 0 && d.notes.size() <= 500))
