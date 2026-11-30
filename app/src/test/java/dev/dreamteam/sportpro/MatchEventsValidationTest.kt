@@ -25,9 +25,27 @@ class MatchEventsValidationTest {
         MatchEvents.validateEvent(type, typeId, minute, team, playerId, notes, extras)
 
     @Test
-    fun typeWithoutRequirements_onlyTheTypeIsMandatory() {
-        assertNull(check(goal))
-        assertEquals(emptyList<String>(), MatchEvents.missingRequired(goal, "", "", "", "", emptyMap()))
+    fun baseTypes_requireValidTeam() {
+        for (type in EventCatalogRules.BASE_TYPES) {
+            val extras = if (type.id == "tarjeta") mapOf("color" to "Amarilla") else emptyMap()
+            assertTrue(type.id, MatchEvents.isTeamRequired(type))
+            assertTrue(type.id, check(type, extras = extras)?.contains("Equipo") == true)
+            assertTrue(type.id, check(type, team = "LOCAL", extras = extras) != null)
+            assertNull(type.id, check(type, team = EventTeams.OWN, extras = extras))
+            assertNull(type.id, check(type, team = EventTeams.OPPONENT, extras = extras))
+        }
+    }
+
+    @Test
+    fun neutralAndCustomGoals_respectTeamRequirement() {
+        val neutral = EventType("inicio_partido", "Inicio")
+        val customGoal = EventType("eq_olimpico", "Gol olímpico", custom = true, countsAsGoal = true)
+        assertNull(check(neutral))
+        assertTrue(!MatchEvents.isTeamRequired(neutral))
+        assertTrue(MatchEvents.isTeamRequired(customGoal))
+        assertTrue(check(customGoal)?.contains("Equipo") == true)
+        assertNull(check(customGoal, team = EventTeams.OPPONENT))
+        assertNull(check(customGoal.copy(countsAsGoal = false)))
     }
 
     @Test
@@ -45,9 +63,9 @@ class MatchEventsValidationTest {
 
     @Test
     fun requiredExtraFromCatalog_cardColor() {
-        assertEquals("Faltan datos obligatorios de «Tarjeta»: Color.", check(card, minute = "40"))
-        assertNull(check(card, extras = mapOf("color" to "Amarilla")))
-        assertEquals(listOf("Color"), MatchEvents.missingRequired(card, "", "", "", "", mapOf("color" to "  ")))
+        assertEquals("Faltan datos obligatorios de «Tarjeta»: Color.", check(card, minute = "40", team = EventTeams.OWN))
+        assertNull(check(card, team = EventTeams.OWN, extras = mapOf("color" to "Amarilla")))
+        assertEquals(listOf("Color"), MatchEvents.missingRequired(card, "", EventTeams.OWN, "", "", mapOf("color" to "  ")))
     }
 
     @Test
@@ -65,8 +83,9 @@ class MatchEventsValidationTest {
         assertEquals("Minuto inválido (0 a 130).", check(penalty, minute = "140"))
         assertEquals(MatchEvents.SAME_PLAYER_MESSAGE, check(EventCatalogRules.BASE_TYPES.first { it.id == "cambio" },
             extras = mapOf("sale" to "p1", "entra" to "p1")))
-        // Tipo desconocido en la app (p. ej. el original ya desactivado al corregir): solo la validación básica.
-        assertNull(check(null, typeId = "fuera_de_juego"))
+        // Un tipo base sigue necesitando equipo incluso si no se cargó su definición.
+        assertTrue(check(null, typeId = "fuera_de_juego")?.contains("Equipo") == true)
+        assertNull(check(null, typeId = "fuera_de_juego", team = EventTeams.OWN))
     }
 
     @Test
@@ -79,10 +98,10 @@ class MatchEventsValidationTest {
     }
 
     @Test
-    fun typeWithoutPlayer_keepsTeamAndItStaysOptional() {
+    fun typeWithoutPlayer_keepsTeamWithoutAssigningItAutomatically() {
         assertEquals("", MatchEvents.teamForType(goal, ""))
         assertEquals(EventTeams.OPPONENT, MatchEvents.teamForType(card, EventTeams.OPPONENT))
-        assertTrue(!MatchEvents.isTeamRequired(goal) && !MatchEvents.isTeamRequired(null))
+        assertTrue(MatchEvents.isTeamRequired(goal) && !MatchEvents.isTeamRequired(null))
         assertTrue(MatchEvents.isTeamRequired(EventType("x", "X", requiredCore = listOf(CoreFields.TEAM))))
     }
 
